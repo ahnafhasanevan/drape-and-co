@@ -1,0 +1,19 @@
+# Developer-only configuration and local state
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite3*
+.pytest_cache/
+.coverage
+.vscode/
+*.pem
+*.key
+*.crt
+backups/
+media/
+staticfiles/
+playwright-report/
+test-results/
