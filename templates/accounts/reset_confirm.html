@@ -1,0 +1,11 @@
+{% extends "accounts/account_base.html" %}
+{% block title %}Choose a new password · Drape &amp; Co.{% endblock %}
+{% block heading %}{% if validlink %}Choose a new password{% else %}Reset link unavailable{% endif %}{% endblock %}
+{% block account_content %}
+  {% if validlink %}
+    {% include "accounts/form.html" with submit_label="Set new password" %}
+  {% else %}
+    <p>This link has expired or has already been used.</p>
+    <a class="button" href="{% url 'accounts:reset' %}">Request another link</a>
+  {% endif %}
+{% endblock %}

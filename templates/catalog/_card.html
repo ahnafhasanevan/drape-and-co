@@ -1,0 +1,14 @@
+<article class="product-card">
+  <a class="card-link" href="{% url 'catalog:detail' product.slug %}{% if variant %}?sku={{ variant.sku|urlencode }}{% endif %}">
+    <div class="card-photo">
+      {% include 'catalog/_fabric.html' with product=product variant=variant %}
+      {% if variant and variant.available <= 0 %}<span class="stock-label">Sold out</span>{% endif %}
+    </div>
+    <div class="card-copy">
+      <p class="card-meta">{{ product.category.name }} <span aria-hidden="true">/</span> {{ product.fabric }}</p>
+      <div class="card-title-row"><h3>{{ product.name }}</h3></div>
+      {% if variant %}<p class="money">৳{{ variant.price|floatformat:"-2" }}</p>{% endif %}
+    </div>
+  </a>
+  {% if reasons %}<ul class="match-reasons" aria-label="Why this matches">{% for reason in reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
+</article>

@@ -1,0 +1,6 @@
+<form class="account-form" method="post">
+  {% csrf_token %}
+  {{ form.as_div }}
+  {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  <button class="button" type="submit">{{ submit_label }}</button>
+</form>

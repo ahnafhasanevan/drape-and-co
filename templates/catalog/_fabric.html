@@ -1,0 +1,8 @@
+{% load static %}
+{% if variant.image %}
+  <img src="{{ variant.image.url }}" alt="{{ product.name }}, {{ variant.label }}" {% if not priority %}loading="lazy"{% endif %} decoding="async">
+{% elif variant.art_key %}
+  <img src="{% static 'img/' %}{{ variant.art_key|urlencode }}.webp" alt="{{ product.name }}, {{ variant.label }}" {% if not priority %}loading="lazy"{% endif %} decoding="async">
+{% else %}
+  <span class="fabric-swatch" style="--swatch: {{ variant.swatch|default:'#526178' }}" role="img" aria-label="{{ variant.label|default:product.name }} colour swatch"></span>
+{% endif %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% load static %}
+{% block content %}
+  <section class="shell hero" aria-labelledby="home-title">
+    <div class="hero-copy">
+      <p class="kicker"><span class="thread-rule"></span>Bangladeshi lungis</p>
+      <h1 id="home-title">The everyday<br><em>lungi.</em></h1>
+      <p class="hero-description">Find your everyday wrap in a collection of checks, stripes, and quiet plains.</p>
+      <div class="hero-actions">
+        <a class="button light" href="{% url 'catalog:shop' %}">Shop lungis</a>
+        <a class="hero-finder" href="{% url 'catalog:finder' %}">Try Lungi Finder</a>
+      </div>
+    </div>
+    <div class="hero-photo"><img src="{% static 'img/hero.webp' %}" alt="Folded Bangladeshi lungi fabric with its woven checks visible" fetchpriority="high" decoding="async"></div>
+  </section>
+  <section class="shell collection" aria-labelledby="collection-title">
+    <div class="section-heading"><div><p class="kicker accent">The collection</p><h2 id="collection-title">Explore the weaves</h2></div>
+      <a class="text-link" href="{% url 'catalog:shop' %}">View all lungis</a>
+    </div>
+    <div class="products">
+      {% for product in products|slice:":4" %}{% include 'catalog/_card.html' with product=product variant=product.display_variant %}
+      {% empty %}<p class="empty-note">The collection will appear here when products are available.</p>{% endfor %}
+    </div>
+  </section>
+{% endblock %}

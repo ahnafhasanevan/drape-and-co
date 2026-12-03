@@ -1,0 +1,7 @@
+{% extends "accounts/account_base.html" %}
+{% block title %}Reset password · Drape &amp; Co.{% endblock %}
+{% block heading %}Reset your password{% endblock %}
+{% block account_content %}
+  <p>Enter the email address you used when you registered.</p>
+  {% include "accounts/form.html" with submit_label="Send reset link" %}
+{% endblock %}

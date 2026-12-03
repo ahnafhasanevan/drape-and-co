@@ -1,0 +1,7 @@
+{% extends "accounts/account_base.html" %}
+{% block title %}Password reset · Drape &amp; Co.{% endblock %}
+{% block heading %}Password reset{% endblock %}
+{% block account_content %}
+  <p>Your new password is ready to use.</p>
+  <a class="button" href="{% url 'accounts:login' %}">Sign in</a>
+{% endblock %}

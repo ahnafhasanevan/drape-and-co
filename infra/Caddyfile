@@ -1,0 +1,39 @@
+localhost {
+    tls internal
+    encode zstd gzip
+    handle_path /media/* {
+        root * /srv/media
+        header X-Content-Type-Options nosniff
+        file_server
+    }
+    handle {
+        reverse_proxy web:8000 {
+            header_up X-Drape-Client-IP {remote_host}
+        }
+    }
+}
+
+# Browse the catalog without installing a CA. Account pages always use HTTPS.
+http://127.0.0.1:8080 {
+    @browse {
+        method GET HEAD
+        path / /shop/* /finder/* /static/* /media/*
+    }
+    handle @browse {
+        handle_path /media/* {
+            root * /srv/media
+            header X-Content-Type-Options nosniff
+            file_server
+        }
+        handle {
+            reverse_proxy web:8000 {
+                header_up -Cookie
+                header_down -Set-Cookie
+                header_up X-Drape-Client-IP {remote_host}
+            }
+        }
+    }
+    handle {
+        redir https://localhost{uri} 303
+    }
+}

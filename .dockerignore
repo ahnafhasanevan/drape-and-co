@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+.venv
+.local
+**/__pycache__
+*.sqlite3*
+media
+staticfiles
+backups
+*.crt
+*.pem
+*.key
+*.docx
+*.pdf

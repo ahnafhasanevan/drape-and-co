@@ -1,0 +1,43 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#263b5e">
+  <title>{% block title %}Drape &amp; Co. — Bangladeshi lungis{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/shop.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-row">
+      <a class="wordmark" href="{% url 'catalog:home' %}" aria-label="Drape and Co. home">
+        <span class="loom-mark" aria-hidden="true"></span>Drape <span class="amp">&amp;</span> Co.
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="{% url 'catalog:shop' %}" {% if request.resolver_match.url_name == 'shop' or request.resolver_match.url_name == 'detail' %}class="current"{% endif %}>Shop<span class="nav-extended"> collection</span></a>
+        <a href="{% url 'catalog:finder' %}" {% if request.resolver_match.url_name == 'finder' %}aria-current="page" class="current"{% endif %}>Lungi Finder</a>
+      </nav>
+      {% if user.is_authenticated %}
+        <a class="account-link" href="{% url 'accounts:profile' %}"><span class="person-icon" aria-hidden="true"></span>Account</a>
+      {% else %}
+        <a class="account-link" href="{% url 'accounts:login' %}"><span class="person-icon" aria-hidden="true"></span>Sign in</a>
+      {% endif %}
+    </div>
+  </header>
+  <main id="main-content" tabindex="-1">
+    {% if messages %}<div class="shell notices" aria-live="polite">{% for message in messages %}<p class="notice {{ message.tags }}">{{ message }}</p>{% endfor %}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-row">
+      <a class="wordmark footer-mark" href="{% url 'catalog:home' %}">Drape <span class="amp">&amp;</span> Co.</a>
+      <nav aria-label="Footer navigation"><a href="{% url 'catalog:shop' %}">Shop collection</a><a href="{% url 'catalog:finder' %}">Lungi Finder</a></nav>
+      <span>Bangladeshi lungis <span aria-hidden="true">·</span> BDT ৳</span>
+    </div>
+  </footer>
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

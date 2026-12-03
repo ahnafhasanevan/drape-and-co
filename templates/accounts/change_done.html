@@ -1,0 +1,7 @@
+{% extends "accounts/account_base.html" %}
+{% block title %}Password changed · Drape &amp; Co.{% endblock %}
+{% block heading %}Password changed{% endblock %}
+{% block account_content %}
+  <p>Use your new password the next time you sign in.</p>
+  <a class="button" href="{% url 'accounts:profile' %}">Back to my account</a>
+{% endblock %}

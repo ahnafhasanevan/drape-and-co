@@ -1,0 +1,7 @@
+{% extends "accounts/account_base.html" %}
+{% block title %}Check your email · Drape &amp; Co.{% endblock %}
+{% block heading %}Check your email{% endblock %}
+{% block account_content %}
+  <p>If that email belongs to an account, you’ll receive a link to reset its password.</p>
+  <a href="{% url 'accounts:login' %}">Back to sign in</a>
+{% endblock %}

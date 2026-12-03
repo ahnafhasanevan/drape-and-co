@@ -1,0 +1,7 @@
+{% extends "accounts/account_base.html" %}
+{% block title %}Create account · Drape &amp; Co.{% endblock %}
+{% block heading %}Create an account{% endblock %}
+{% block account_content %}
+  {% include "accounts/form.html" with submit_label="Create account" %}
+  <p>Already registered? <a href="{% url 'accounts:login' %}">Sign in</a></p>
+{% endblock %}

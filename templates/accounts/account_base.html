@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="account-page">
+  <div class="account-panel">
+    <h1>{% block heading %}{% endblock %}</h1>
+    {% block account_content %}{% endblock %}
+  </div>
+</section>
+{% endblock %}
