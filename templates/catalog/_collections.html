@@ -1,0 +1,10 @@
+<div class="collection-grid">
+  {% for collection, cover in collections %}
+    <a class="collection-card" href="{{ collection.get_absolute_url }}">
+      <div class="collection-image" aria-hidden="true">
+        {% include 'catalog/_fabric.html' with product=cover variant=cover.display_variant %}
+      </div>
+      <div class="collection-caption"><h3>{{ collection.name }}</h3><p>{{ collection.description }}</p></div>
+    </a>
+  {% empty %}<p class="empty-note">Collections will appear here as the catalog grows.</p>{% endfor %}
+</div>

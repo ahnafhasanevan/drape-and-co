@@ -7,6 +7,8 @@ services:
       POSTGRES_DB: drape
       POSTGRES_USER: drape
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/init_env.py}
+    ports:
+      - "127.0.0.1:5433:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
@@ -28,6 +30,10 @@ services:
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Run python scripts/init_env.py}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/init_env.py}
+      PAYMENT_MODE: ${PAYMENT_MODE:-simulator}
+      SSL_STORE_ID: ${SSL_STORE_ID:-}
+      SSL_STORE_PASSWORD: ${SSL_STORE_PASSWORD:-}
+      SSL_CALLBACK_ORIGIN: ${SSL_CALLBACK_ORIGIN:-}
     volumes:
       - media:/app/media
     depends_on:
@@ -50,6 +56,7 @@ services:
       - "127.0.0.1:80:80"
       - "127.0.0.1:443:443"
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8090:8090"
     volumes:
       - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

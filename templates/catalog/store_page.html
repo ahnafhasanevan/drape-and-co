@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ page.title }} — Drape &amp; Co.{% endblock %}
+{% block content %}
+  <div class="shell interior">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{% url 'catalog:home' %}">Home</a><span aria-hidden="true">/</span>{{ page.title }}</nav>
+    <div class="page-heading"><h1>{{ page.title }}</h1></div>
+    <div class="info-layout">
+      <article class="info-copy">
+        {{ page.body|linebreaks }}
+        {% if page.slug == 'shipping' %}
+          <p>Standard demo delivery costs <strong>৳{{ delivery_fee|floatformat:"-2" }}</strong> per order.</p>
+          <a class="button" href="{% url 'orders:history' %}">Track an order</a>
+        {% elif page.slug == 'payments' %}
+          <p>{% if payment_mode == 'sandbox' %}This store currently uses SSLCOMMERZ sandbox checkout.{% else %}This store currently uses the local payment simulator.{% endif %}</p>
+        {% elif page.slug == 'contact' %}
+          <div class="commerce-actions">
+            {% if user.is_authenticated %}
+              <form method="post" action="{% url 'messaging:start' %}">
+                {% csrf_token %}<button class="button" type="submit">Message the seller</button>
+              </form>
+              <a class="text-link" href="{% url 'messaging:inbox' %}">Open messages</a>
+            {% else %}
+              <a class="button" href="{% url 'accounts:login' %}?next={{ request.path|urlencode }}">Sign in to message us</a>
+            {% endif %}
+          </div>
+        {% elif page.slug == 'about' %}
+          <a class="button" href="{% url 'catalog:collections' %}">Explore collections</a>
+        {% endif %}
+      </article>
+      {% if page.slug == 'about' %}
+        <img class="about-photo" src="{% static 'img/hero.webp' %}" alt="Folded Bangladeshi lungi fabrics with their woven checks visible" decoding="async">
+      {% else %}
+        <nav class="info-links commerce-panel" aria-label="More help">
+          <h2>More help</h2>
+          {% if page.slug != 'contact' %}<a href="{% url 'catalog:store_page' 'contact' %}">Contact</a>{% endif %}
+          {% if page.slug != 'shipping' %}<a href="{% url 'catalog:store_page' 'shipping' %}">Shipping</a>{% endif %}
+          {% if page.slug != 'returns' %}<a href="{% url 'catalog:store_page' 'returns' %}">Returns &amp; exchanges</a>{% endif %}
+          {% if page.slug != 'payments' %}<a href="{% url 'catalog:store_page' 'payments' %}">Payment</a>{% endif %}
+        </nav>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

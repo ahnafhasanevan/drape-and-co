@@ -1,0 +1,24 @@
+{% load static %}
+<div class="campaign" data-welcome-slide {% if not first %}hidden{% endif %}>
+  <img class="campaign-photo"
+       src="{% if slide.image %}{{ slide.image.url }}{% else %}{% static 'img/' %}{{ slide.image_preset|default:'welcome-terrace' }}.webp{% endif %}"
+       alt="{% if slide %}{{ slide.image_alt }}{% else %}Two models in checked and striped lungis, one seated and one standing on a veranda{% endif %}"
+       {% if first %}fetchpriority="high"{% else %}loading="lazy"{% endif %}
+       decoding="async" width="1600" height="900">
+  <div class="shell campaign-inner">
+    <div class="campaign-copy">
+      <p class="campaign-origin">Bangladeshi lungis</p>
+      <h2 class="campaign-title">{{ slide.title|default:'Welcome to' }}{% if slide.accent_text or not slide %}<br><em>{{ slide.accent_text|default:'Drape & Co.' }}</em>{% endif %}</h2>
+      <p>{{ slide.description|default:'See how checks, solids and printed cotton drape when worn.' }}</p>
+      <div class="hero-actions">
+        {% if slide.collection.active %}
+          <a class="button light" href="{{ slide.collection.get_absolute_url }}">{{ slide.link_label }}</a>
+        {% else %}
+          <a class="button light" href="{% url 'catalog:shop' %}">{% if slide and not slide.collection %}{{ slide.link_label }}{% else %}Shop lungis{% endif %}</a>
+        {% endif %}
+        {% if collections %}<a class="hero-finder" href="#lookbook">See the lookbook</a>
+        {% else %}<a class="hero-finder" href="{% url 'catalog:finder' %}">Find your lungi</a>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>

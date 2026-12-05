@@ -1,0 +1,51 @@
+<section id="sales" class="dashboard-panel dashboard-sales" aria-labelledby="dashboard-sales-title">
+  <div class="dashboard-panel-head">
+    <div><h2 id="dashboard-sales-title">Sales activity</h2>
+      <p>{% if filters.source == "demo" %}Fictional sales history{% else %}Paid orders by confirmation date{% endif %}</p></div>
+  </div>
+  <form method="get" action="{% url 'admin:index' %}#sales" class="dashboard-filters" data-dashboard-form>
+    {% if access.inventory %}
+      <div class="field">
+        <label for="dashboard-source">Sales source</label>
+        <select id="dashboard-source" name="source" data-dashboard-auto>
+          {% for value, label in source_choices %}<option value="{{ value }}" {% if filters.source == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+    {% endif %}
+    <div class="field">
+      <label for="dashboard-period">Chart interval</label>
+      <select id="dashboard-period" name="period" data-dashboard-auto>
+        {% for value, label in period_choices %}<option value="{{ value }}" {% if filters.period == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <input type="hidden" name="lead_days" value="{{ filters.lead_days }}">
+    <input type="hidden" name="buffer_days" value="{{ filters.buffer_days }}">
+    <button class="button secondary" id="dashboard-sales-apply" type="submit">Apply</button>
+  </form>
+
+  <div class="dashboard-chart-toggle" aria-label="Chart measure" data-chart-toggle hidden>
+    <button id="dashboard-series-gross" type="button" data-series="gross" aria-pressed="true">Gross paid</button>
+    <button id="dashboard-series-units" type="button" data-series="units" aria-pressed="false">Units sold</button>
+    <button id="dashboard-series-orders" type="button" data-series="orders" aria-pressed="false">Orders</button>
+  </div>
+  <div class="dashboard-plot" data-sales-plot hidden>
+    <canvas role="img" aria-label="Sales trend chart. Detailed values follow in the data table." data-sales-canvas></canvas>
+    <p class="dashboard-chart-reading" data-chart-reading></p>
+  </div>
+  <details class="dashboard-disclosure" id="dashboard-sales-data">
+    <summary id="dashboard-sales-data-summary">View chart data</summary>
+    <div class="dashboard-table-wrap" tabindex="0" role="region" aria-label="Sales activity data">
+      <table class="dashboard-table">
+        <thead><tr><th scope="col">Period</th><th scope="col">Orders</th><th scope="col">Units</th><th scope="col">Gross paid</th></tr></thead>
+        <tbody>
+          {% for row in sales.buckets %}
+            <tr><th scope="row">{{ row.label }}{% if row.partial %} <small>To date</small>{% endif %}</th>
+              <td>{{ row.totals.orders }}</td><td>{{ row.totals.units }}</td>
+              <td>৳{{ row.totals.gross|floatformat:"2g" }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {{ sales.chart|json_script:"admin-sales-series" }}
+</section>

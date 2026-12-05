@@ -1,0 +1,31 @@
+{% extends "admin/shop_base.html" %}
+{% load static %}
+{% block title %}Admin sign in — Drape &amp; Co.{% endblock %}
+{% block content %}
+  <div class="dashboard-shell staff-login">
+    <section class="staff-login-card" aria-labelledby="staff-login-title">
+      <div class="staff-login-form">
+        <p class="kicker accent">Drape &amp; Co. · Staff</p>
+        <h1 id="staff-login-title">Admin sign in</h1>
+        {% if user.is_authenticated and not has_permission %}
+          <p class="notice error">Sign in with a staff account to open the admin dashboard.</p>
+        {% endif %}
+        <form method="post" action="{{ app_path }}" class="account-form">
+          {% csrf_token %}
+          {{ form.non_field_errors }}
+          {% for field in form.visible_fields %}
+            <div class="field">
+              {{ field.label_tag }}{{ field }}{{ field.errors }}
+            </div>
+          {% endfor %}
+          <input type="hidden" name="next" value="{{ next }}">
+          <button type="submit" class="button">Sign in</button>
+        </form>
+      </div>
+      <figure class="staff-login-image">
+        <img src="{% static 'img/arrival-atelier.webp' %}" width="1280" height="960"
+             alt="Lungis worn in the Drape and Co. textile studio" fetchpriority="high">
+      </figure>
+    </section>
+  </div>
+{% endblock %}

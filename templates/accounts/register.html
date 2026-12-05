@@ -3,5 +3,5 @@
 {% block heading %}Create an account{% endblock %}
 {% block account_content %}
   {% include "accounts/form.html" with submit_label="Create account" %}
-  <p>Already registered? <a href="{% url 'accounts:login' %}">Sign in</a></p>
+  <p>Already registered? <a href="{% url 'accounts:login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">Sign in</a></p>
 {% endblock %}

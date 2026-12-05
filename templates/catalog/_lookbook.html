@@ -1,0 +1,19 @@
+{% load static %}
+<div class="lookbook-grid">
+  {% for collection, cover in collections %}
+    <a class="lookbook-card" href="{{ collection.get_absolute_url }}">
+      <div class="lookbook-photo">
+        {% if collection.lookbook_image or collection.lookbook_preset %}
+          <img src="{% if collection.lookbook_image %}{{ collection.lookbook_image.url }}{% else %}{% static 'img/' %}{{ collection.lookbook_preset }}.webp{% endif %}"
+               alt="{{ collection.lookbook_alt }}" loading="lazy" decoding="async" width="780" height="975">
+        {% else %}
+          {% include 'catalog/_fabric.html' with product=cover variant=cover.display_variant %}
+        {% endif %}
+      </div>
+      <div class="lookbook-caption">
+        <h3>{{ collection.name }}</h3>
+        <p>{{ collection.description }}</p>
+      </div>
+    </a>
+  {% endfor %}
+</div>

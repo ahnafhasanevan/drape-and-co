@@ -1,0 +1,113 @@
+{% extends "admin/shop_base.html" %}
+{% load static %}
+{% block title %}Admin dashboard — Drape &amp; Co.{% endblock %}
+{% block admin_head %}
+  {% if sales %}<script type="module" src="{% static 'js/admin-dashboard.js' %}"></script>{% endif %}
+{% endblock %}
+{% block content %}
+  <div class="dashboard-shell dashboard" data-admin-dashboard>
+    <section class="dashboard-hero" aria-labelledby="dashboard-title">
+      <div>
+        <p class="dashboard-date">{{ report_date|date:"l, j F Y" }} · Dhaka</p>
+        <h1 id="dashboard-title">Admin dashboard</h1>
+      </div>
+      <div class="dashboard-actions">
+        {% if perms.catalog.add_product %}
+          <a class="button light" href="{% url 'admin:catalog_product_add' %}">Add product</a>
+        {% endif %}
+        {% if access.inventory %}
+          <a class="button dashboard-hero-secondary" href="{% url 'admin:catalog_variant_changelist' %}">Stock and pricing</a>
+        {% endif %}
+      </div>
+    </section>
+
+    <nav class="dashboard-nav" aria-label="Dashboard sections">
+      {% if stock %}<a href="#inventory">Inventory</a>{% endif %}
+      {% if sales %}<a href="#sales">Sales</a><a href="#reports">Financial report</a>{% endif %}
+      {% if payments %}<a href="#payments">Payments</a>{% endif %}
+      {% if plan %}<a href="#planning">Forecast and restocking</a>{% endif %}
+      <a href="#manage">Management</a>
+    </nav>
+
+    {% if filters.errors %}
+      <div class="notice error dashboard-filter-errors">
+        <p>The dashboard used its default settings for the invalid filters.</p>
+        {{ filters.errors }}
+      </div>
+    {% endif %}
+
+    {% if stock or sales or payments %}
+      <dl class="dashboard-kpis">
+        {% if stock %}
+          <div><dt>Active products</dt><dd>{{ stock.products }}</dd><dd class="dashboard-kpi-meta">{{ stock.skus }} variants</dd></div>
+          <div><dt>Available stock</dt><dd>{{ stock.available }}</dd><dd class="dashboard-kpi-meta">{{ stock.on_hand }} on hand · {{ stock.reserved }} reserved</dd></div>
+        {% endif %}
+        {% if sales %}
+          <div><dt>{% if filters.source == "demo" %}Sales this month{% else %}Gross paid this month{% endif %}</dt>
+            <dd>৳{{ sales.month.gross|floatformat:"2g" }}</dd>
+            <dd class="dashboard-kpi-meta">{{ sales.month.orders }} orders · {{ sales.month.units }} units{% if filters.source == "demo" %} · Sample history{% endif %}</dd></div>
+        {% endif %}
+        {% if payments %}
+          <div><dt>Payments needing review</dt><dd>{{ payments.review }}</dd>
+            <dd class="dashboard-kpi-meta"><a href="{% url 'admin:orders_order_changelist' %}?needs_review=yes">Open review queue</a></dd></div>
+        {% endif %}
+      </dl>
+    {% endif %}
+
+    {% if sales or stock %}
+      <div class="dashboard-primary{% if not sales or not stock %} dashboard-primary-single{% endif %}">
+        {% if sales %}{% include "admin/_dashboard_sales.html" %}{% endif %}
+        {% if stock %}{% include "admin/_dashboard_stock.html" %}{% endif %}
+      </div>
+    {% endif %}
+
+    {% if sales %}{% include "admin/_dashboard_financial.html" %}{% endif %}
+
+    {% if payments %}
+      <section id="payments" class="dashboard-panel" aria-labelledby="dashboard-payments-title">
+        <div class="dashboard-panel-head">
+          <div><h2 id="dashboard-payments-title">Payment assurance</h2>
+            <p>{{ payment_environment }} · Recorded orders</p></div>
+          <a class="button secondary" href="{% url 'admin:orders_order_changelist' %}">Manage orders</a>
+        </div>
+        <dl class="dashboard-payment-grid">
+          <div><dt>Confirmed</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=paid">{{ payments.confirmed }}</a></dd></div>
+          <div><dt>Awaiting payment</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=pending">{{ payments.pending }}</a></dd></div>
+          <div><dt>Unsuccessful</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=failed">{{ payments.failed }}</a></dd></div>
+          <div><dt>Flagged for review</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?needs_review=yes">{{ payments.review }}</a></dd></div>
+        </dl>
+        <p class="dashboard-note">
+          Open an order to see its payment attempts.
+          {% if perms.orders.change_order %}Use the SSLCOMMERZ check in Orders to reconcile selected sandbox payments.{% endif %}
+        </p>
+      </section>
+    {% endif %}
+
+    {% if plan %}{% include "admin/_dashboard_planning.html" %}{% endif %}
+
+    <section id="manage" class="dashboard-panel" aria-labelledby="dashboard-manage-title">
+      <div class="dashboard-panel-head"><h2 id="dashboard-manage-title">Management</h2></div>
+      {% if perms.catalog.change_product %}
+        <p class="dashboard-note">Use the Products actions to archive or restore items. Edit variant prices and on-hand stock in Stock and pricing.</p>
+      {% endif %}
+      <div class="dashboard-manage-grid">
+        {% for app in app_list %}
+          <section class="dashboard-manage-group" aria-label="{{ app.name }}">
+            <h3>{{ app.name }}</h3>
+            <ul>
+              {% for model in app.models %}
+                <li>
+                  {% if model.admin_url %}<a href="{{ model.admin_url }}">{{ model.name }}</a>{% else %}<span>{{ model.name }}</span>{% endif %}
+                  {% if model.add_url %}<a class="manage-add" href="{{ model.add_url }}" aria-label="Add {{ model.name }}">Add</a>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </section>
+        {% empty %}
+          <p class="dashboard-note">Your staff account needs additional permissions to manage the shop.</p>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+  {% if sales %}<p class="dashboard-update-status" role="status" data-dashboard-status></p>{% endif %}
+{% endblock %}

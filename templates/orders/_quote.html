@@ -1,0 +1,6 @@
+<ul class="commerce-list line-summary">
+  {% for line in quote.lines %}
+    <li><span>{{ line.variant.product.name }} · {{ line.variant.label }} × {{ line.quantity }}</span><strong class="money">৳{{ line.total|floatformat:2 }}</strong></li>
+  {% endfor %}
+</ul>
+{% include "orders/_totals.html" with amounts=quote only %}

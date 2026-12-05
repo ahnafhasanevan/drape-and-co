@@ -1,0 +1,30 @@
+<section class="product-gallery" aria-label="Photos of {{ selected_variant.label }}" {% if photos|length > 1 %}data-product-gallery{% endif %}>
+  <div class="detail-photo gallery-stage" data-gallery-stage>
+    {% if selected_photo %}
+      <img src="{{ selected_photo.url }}" alt="{{ selected_photo.alt_text }}" data-gallery-image fetchpriority="high" decoding="async">
+    {% else %}
+      {% include 'catalog/_fabric.html' with product=product variant=selected_variant priority=True %}
+    {% endif %}
+    {% if previous_photo and next_photo %}
+      <a class="gallery-arrow gallery-previous" href="?sku={{ selected_variant.sku|urlencode }}&amp;photo={{ previous_photo.key|urlencode }}"
+         data-gallery-direction="-1" aria-label="Previous photo"><span aria-hidden="true">‹</span></a>
+      <a class="gallery-arrow gallery-next" href="?sku={{ selected_variant.sku|urlencode }}&amp;photo={{ next_photo.key|urlencode }}"
+         data-gallery-direction="1" aria-label="Next photo"><span aria-hidden="true">›</span></a>
+      <span class="panel-loader" data-gallery-loader hidden aria-hidden="true"><span class="loader-icon"></span>Loading photo</span>
+    {% endif %}
+  </div>
+  {% if photos|length > 1 %}
+    <ul class="gallery-thumbs" aria-label="Choose a product photo">
+      {% for photo in photos %}
+        <li>
+          <a href="?sku={{ selected_variant.sku|urlencode }}&amp;photo={{ photo.key|urlencode }}" data-gallery-choice
+             data-photo-alt="{{ photo.alt_text }}"{% if photo.key == selected_photo.key %} aria-current="true"{% endif %}>
+            <img src="{{ photo.url }}" alt="" loading="lazy" decoding="async">
+            <span>{{ photo.label }}</span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+    <p class="gallery-status" role="status" data-gallery-status></p>
+  {% endif %}
+</section>

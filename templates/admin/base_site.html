@@ -1,0 +1,11 @@
+{% extends "admin/base.html" %}
+{% load static %}
+{% block title %}{{ title }} | Drape &amp; Co. admin{% endblock %}
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'css/admin-models.css' %}">
+{% endblock %}
+{% block branding %}
+  <div id="site-name"><a href="{% url 'admin:index' %}">Drape &amp; Co. <span>Admin</span></a></div>
+  {% if user.is_anonymous %}{% include "admin/color_theme_toggle.html" %}{% endif %}
+{% endblock %}

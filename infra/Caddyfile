@@ -17,7 +17,7 @@ localhost {
 http://127.0.0.1:8080 {
     @browse {
         method GET HEAD
-        path / /shop/* /finder/* /static/* /media/*
+        path / /welcome/ /home/ /shop/* /collections/* /finder/* /info/* /site-map/ /static/* /media/*
     }
     handle @browse {
         handle_path /media/* {
@@ -35,5 +35,20 @@ http://127.0.0.1:8080 {
     }
     handle {
         redir https://localhost{uri} 303
+    }
+}
+
+# A sandbox HTTPS tunnel may forward these two callbacks to this listener.
+http://:8090 {
+    @payment_callback path /payments/ssl/return/ /payments/ssl/ipn/
+    handle @payment_callback {
+        reverse_proxy web:8000 {
+            header_up Host localhost
+            header_up -Cookie
+            header_down -Set-Cookie
+        }
+    }
+    handle {
+        respond 404
     }
 }

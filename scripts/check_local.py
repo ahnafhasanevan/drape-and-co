@@ -32,7 +32,7 @@ def project_tls_context():
 
 def main():
     context = project_tls_context()
-    for path in ("/health/", "/", "/shop/", "/finder/", "/accounts/login/"):
+    for path in ("/health/", "/", "/home/", "/shop/", "/finder/", "/accounts/login/"):
         with urllib.request.urlopen("https://localhost" + path, context=context, timeout=10) as response:
             print(f"{response.status}  {response.geturl()}")
 

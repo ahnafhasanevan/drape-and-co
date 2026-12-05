@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Checkout · Drape &amp; Co.{% endblock %}
+{% block content %}
+<div class="shell interior">
+  <header class="page-heading"><h1>Checkout</h1><a class="text-link" href="{% url 'cart:detail' %}">Back to your cart</a></header>
+  <div class="commerce-columns">
+    <section class="commerce-panel">
+      <h2>Delivery details</h2>
+      <p>Delivery within Bangladesh.</p>
+      <form class="account-form" method="post" action="{% url 'checkout:review' %}">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <div><button class="button" type="submit">Review order</button></div>
+      </form>
+    </section>
+    <aside class="commerce-panel commerce-summary" aria-label="Order summary">
+      {% include "orders/_quote.html" %}
+    </aside>
+  </div>
+</div>
+{% endblock %}

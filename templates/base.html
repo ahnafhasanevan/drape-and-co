@@ -4,40 +4,90 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#263b5e">
+  <meta name="theme-color" content="#143c36">
   <title>{% block title %}Drape &amp; Co. — Bangladeshi lungis{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/shop.css' %}">
+  <link rel="stylesheet" href="{% static 'css/experience.css' %}">
+  <script src="{% static 'js/storefront.js' %}" defer></script>
   {% block extra_head %}{% endblock %}
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
+  <div class="route-progress" aria-hidden="true" hidden></div>
+  {% block header %}
   <header class="site-header">
+    <div class="store-bar"><div class="shell store-bar-row">
+      <a href="{% url 'catalog:store_page' 'shipping' %}">Delivery in Bangladesh</a>
+      <a href="{% url 'orders:history' %}">Track an order</a>
+    </div></div>
     <div class="shell header-row">
-      <a class="wordmark" href="{% url 'catalog:home' %}" aria-label="Drape and Co. home">
-        <span class="loom-mark" aria-hidden="true"></span>Drape <span class="amp">&amp;</span> Co.
-      </a>
-      <nav class="site-nav" aria-label="Main navigation">
-        <a href="{% url 'catalog:shop' %}" {% if request.resolver_match.url_name == 'shop' or request.resolver_match.url_name == 'detail' %}class="current"{% endif %}>Shop<span class="nav-extended"> collection</span></a>
-        <a href="{% url 'catalog:finder' %}" {% if request.resolver_match.url_name == 'finder' %}aria-current="page" class="current"{% endif %}>Lungi Finder</a>
+      {% include 'catalog/_wordmark.html' with brand_route='catalog:home' brand_label='Drape and Co. home' %}
+      <form class="header-search" role="search" method="get" action="{% url 'catalog:shop' %}">
+        <label for="store-search" class="visually-hidden">Search lungis</label>
+        <input id="store-search" name="q" type="search" maxlength="120" placeholder="Search for a lungi" value="{{ request.GET.q|default:'' }}">
+        <button type="submit" aria-label="Search lungis"><span class="search-icon" aria-hidden="true"></span></button>
+      </form>
+      <nav class="header-tools" aria-label="Shopping tools">
+        {% if user.is_authenticated %}<a class="account-link" href="{% url 'accounts:profile' %}">Account</a>
+        {% else %}<a class="account-link" href="{% url 'accounts:login' %}">Sign in</a>{% endif %}
+        <a href="{% url 'catalog:saved_products' %}" {% if request.resolver_match.url_name == 'saved_products' %}aria-current="page"{% endif %}><span class="heart-icon" aria-hidden="true">♡</span>Saved</a>
+        <a href="{% url 'cart:detail' %}" {% if request.resolver_match.namespace == 'cart' %}aria-current="page"{% endif %}>Cart <span class="cart-count">{{ cart_quantity }}</span></a>
       </nav>
-      {% if user.is_authenticated %}
-        <a class="account-link" href="{% url 'accounts:profile' %}"><span class="person-icon" aria-hidden="true"></span>Account</a>
-      {% else %}
-        <a class="account-link" href="{% url 'accounts:login' %}"><span class="person-icon" aria-hidden="true"></span>Sign in</a>
-      {% endif %}
     </div>
+    <div class="menu-row"><nav class="shell site-nav" aria-label="Main navigation">
+      <a href="{% url 'catalog:shop' %}" {% if request.resolver_match.url_name == 'shop' %}aria-current="page"{% elif request.resolver_match.url_name == 'detail' %}class="current"{% endif %}>Shop all</a>
+      {% if navigation_collections %}
+        <details class="collection-menu" data-collection-menu>
+          <summary {% if request.resolver_match.url_name == 'collection' or request.resolver_match.url_name == 'collections' %}class="current"{% endif %}>Collections</summary>
+          <ul class="collection-menu-links">
+            {% for segment in navigation_collections %}
+              <li><a href="{{ segment.get_absolute_url }}" {% if segment.pk == collection.pk %}aria-current="page"{% endif %}>{{ segment.name }}</a></li>
+            {% endfor %}
+            <li class="collection-menu-all"><a href="{% url 'catalog:collections' %}" {% if request.resolver_match.url_name == 'collections' %}aria-current="page"{% endif %}>View all collections</a></li>
+          </ul>
+        </details>
+      {% else %}
+        <a href="{% url 'catalog:collections' %}">Collections</a>
+      {% endif %}
+      <a href="{% url 'catalog:finder' %}" {% if request.resolver_match.url_name == 'finder' %}aria-current="page"{% endif %}>Lungi Finder</a>
+      <a href="{% url 'catalog:store_page' 'contact' %}" {% if page.slug == 'contact' %}aria-current="page"{% endif %}>Contact</a>
+      {% if user.is_authenticated %}<a href="{% url 'messaging:inbox' %}">Messages</a>{% endif %}
+    </nav></div>
   </header>
+  {% endblock %}
   <main id="main-content" tabindex="-1">
     {% if messages %}<div class="shell notices" aria-live="polite">{% for message in messages %}<p class="notice {{ message.tags }}">{{ message }}</p>{% endfor %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
+  {% block footer %}
   <footer class="site-footer">
-    <div class="shell footer-row">
-      <a class="wordmark footer-mark" href="{% url 'catalog:home' %}">Drape <span class="amp">&amp;</span> Co.</a>
-      <nav aria-label="Footer navigation"><a href="{% url 'catalog:shop' %}">Shop collection</a><a href="{% url 'catalog:finder' %}">Lungi Finder</a></nav>
-      <span>Bangladeshi lungis <span aria-hidden="true">·</span> BDT ৳</span>
+    <div class="shell footer-grid">
+      <div class="footer-brand">
+        <a class="wordmark footer-mark" href="{% url 'catalog:home' %}">Drape <span class="amp">&amp;</span> Co.</a>
+        <p>Bangladeshi lungis for everyday wear.</p>
+      </div>
+      <nav aria-label="Shop links"><h2>Shop</h2>
+        <a href="{% url 'catalog:welcome' %}">Welcome</a>
+        <a href="{% url 'catalog:shop' %}">All lungis</a>
+        <a href="{% url 'catalog:collections' %}">Collections</a>
+        <a href="{% url 'catalog:finder' %}">Lungi Finder</a>
+      </nav>
+      <nav aria-label="Support links"><h2>Help</h2>
+        <a href="{% url 'catalog:store_page' 'contact' %}">Contact</a>
+        <a href="{% url 'orders:history' %}">Order tracking</a>
+        <a href="{% url 'catalog:store_page' 'shipping' %}">Shipping</a>
+        <a href="{% url 'catalog:store_page' 'returns' %}">Returns &amp; exchanges</a>
+        <a href="{% url 'catalog:store_page' 'payments' %}">Payment</a>
+      </nav>
+      <nav aria-label="Company links"><h2>Drape &amp; Co.</h2>
+        <a href="{% url 'catalog:store_page' 'about' %}">About</a>
+        <a href="{% url 'catalog:store_page' 'privacy' %}">Privacy</a>
+        <a href="{% url 'catalog:store_page' 'terms' %}">Demo terms</a>
+        <a href="{% url 'catalog:sitemap' %}">Site map</a>
+      </nav>
     </div>
   </footer>
+  {% endblock %}
   {% block extra_js %}{% endblock %}
 </body>
 </html>

@@ -1,0 +1,113 @@
+.try-on-entry { margin-bottom: .75rem; }
+
+.try-on {
+  margin-top: clamp(2.5rem, 6vw, 5rem);
+  padding: clamp(1rem, 3.8vw, 3rem);
+  scroll-margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.try-on-heading { margin-bottom: 1.45rem; }
+.try-on-heading p { margin-top: .5rem; color: var(--muted); }
+.try-on-layout:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+  gap: clamp(1.3rem, 4vw, 4rem);
+  align-items: start;
+}
+
+.try-on-controls { display: grid; gap: 1.2rem; }
+.try-on-controls p { color: var(--muted); }
+.try-on-modes { min-width: 0; margin: 0; padding: 0; border: 0; }
+.try-on-modes legend { padding: 0; margin-bottom: .45rem; font-weight: 600; }
+.try-on-mode-options { display: grid; gap: .5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.try-on-mode-options label {
+  display: flex;
+  align-items: start;
+  gap: .45rem;
+  padding: .7rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.try-on-mode-options label:has(:checked) { border-color: var(--indigo); background: #eaf0e8; }
+.try-on-mode-options input { margin: .23rem 0 0; }
+.try-on-mode-options small { display: block; margin-top: .15rem; color: var(--muted); font: inherit; font-weight: 400; }
+.try-on-input { position: relative; }
+.try-on-input label { cursor: pointer; }
+.try-on-input p, .try-on-fit p { max-width: 42ch; margin-top: .55rem; font-size: .92rem; }
+.try-on-colours select:not([hidden]) { display: block; max-width: 18rem; margin-top: .4rem; }
+.try-on-colours strong { margin-left: .4rem; color: var(--ink); }
+.try-on-fit h3 { font-size: 1.6rem; }
+
+#try-on-photo { width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; }
+#try-on-photo:focus-visible + label { outline: 3px solid #007681; outline-offset: 4px; }
+.try-on-fit-actions:not([hidden]), .try-on-output:not([hidden]) { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.try-on-fit-actions [aria-pressed="true"] { background: var(--indigo); color: var(--paper); }
+.try-on-controls button:disabled { opacity: .55; cursor: default; }
+.try-on-output .quiet-link { border: 0; padding: 0 .35rem; background: transparent; }
+.try-on-output .quiet-link:hover { color: var(--accent); }
+.try-on-status { font-size: .92rem; }
+.try-on-status:empty { display: none; }
+.try-on-status[data-error] { color: var(--error); }
+
+.try-on-stage {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f3eee4;
+}
+.try-on-reference { position: relative; width: 100%; margin: 0; }
+.try-on-reference img { width: 100%; height: clamp(14rem, 36vw, 26rem); object-fit: cover; object-position: 45% 52%; }
+.try-on-reference figcaption {
+  position: absolute;
+  right: .7rem;
+  bottom: .65rem;
+  padding: .25rem .55rem;
+  border-radius: 4px;
+  background: var(--deep);
+  color: var(--paper);
+  font-size: .8rem;
+}
+.try-on-image { position: relative; width: fit-content; max-width: 100%; }
+.try-on-image canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: min(72vh, 40rem); }
+.try-on-guides { position: absolute; inset: 0; pointer-events: none; }
+.try-on-guides button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  pointer-events: auto;
+  cursor: grab;
+}
+.try-on-guides button::after {
+  width: 17px;
+  height: 17px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: var(--indigo);
+  box-shadow: 0 0 0 2px var(--deep), 0 1px 6px #0009;
+  content: "";
+}
+.try-on-guides button:nth-child(n+3)::after { border-radius: 4px; }
+.try-on-guides button:active { cursor: grabbing; }
+
+@media (max-width: 740px) {
+  .try-on-layout:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 355px) {
+  .try-on-mode-options { grid-template-columns: minmax(0, 1fr); }
+}

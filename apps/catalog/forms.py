@@ -5,7 +5,7 @@ from django import forms
 from django.core.files.base import ContentFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .models import Category, Fabric, Occasion, Variant
+from .models import Category, Collection, Fabric, Occasion, Variant, VariantPhoto, WelcomeSlide
 
 
 class ShopForm(forms.Form):
@@ -13,12 +13,18 @@ class ShopForm(forms.Form):
     category = forms.ModelChoiceField(
         queryset=Category.objects.all(), to_field_name="slug", empty_label="All patterns", required=False,
     )
+    fabric = forms.ChoiceField(choices=[("", "Any fabric"), *Fabric.choices], required=False)
+    occasion = forms.ChoiceField(choices=[("", "Any occasion"), *Occasion.choices], required=False)
     min_price = forms.DecimalField(label="Minimum price", min_value=0, decimal_places=2, max_digits=10, required=False)
     max_price = forms.DecimalField(label="Maximum price", min_value=0, decimal_places=2, max_digits=10, required=False)
     min_rating = forms.TypedChoiceField(
         label="Minimum demo rating", coerce=int, empty_value=None, required=False,
         choices=[("", "Any rating")] + [(n, f"{n} stars and up") for n in range(1, 6)],
     )
+    sort = forms.ChoiceField(label="Sort by", required=False, choices=[
+        ("", "Featured"), ("price-low", "Price: low to high"),
+        ("price-high", "Price: high to low"), ("top-rated", "Top rated"),
+    ])
 
     def clean(self):
         data = super().clean()
@@ -52,22 +58,55 @@ class VariantAdminForm(forms.ModelForm):
         return quantity
 
     def clean_image(self):
-        uploaded = self.cleaned_data.get("image")
-        if not uploaded or not hasattr(uploaded, "content_type"):
-            return uploaded
-        if uploaded.size > 5 * 1024 * 1024:
-            raise forms.ValidationError("Choose an image under 5 MB.")
-        try:
-            with catch_warnings():
-                simplefilter("error", Image.DecompressionBombWarning)
-                uploaded.seek(0)
-                with Image.open(uploaded) as photo:
-                    if photo.format not in {"JPEG", "PNG", "WEBP"} or photo.width * photo.height > 16_000_000:
-                        raise forms.ValidationError("Choose a JPEG, PNG, or WebP up to 16 megapixels.")
-                    normalized = ImageOps.exif_transpose(photo).convert("RGB")
-                    normalized.thumbnail((1600, 2000))
-                    buffer = BytesIO()
-                    normalized.save(buffer, "WEBP", quality=85)
-        except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
-            raise forms.ValidationError("The uploaded image could not be read.") from error
-        return ContentFile(buffer.getvalue(), name="variant.webp")
+        return normalize_shop_image(self.cleaned_data.get("image"), (1600, 2000))
+
+    def clean_try_on_texture(self):
+        return normalize_shop_image(self.cleaned_data.get("try_on_texture"), (800, 1200))
+
+
+class WelcomeSlideAdminForm(forms.ModelForm):
+    class Meta:
+        model = WelcomeSlide
+        fields = "__all__"
+
+    def clean_image(self):
+        return normalize_shop_image(self.cleaned_data.get("image"), (1920, 1080))
+
+
+class VariantPhotoAdminForm(forms.ModelForm):
+    class Meta:
+        model = VariantPhoto
+        fields = "__all__"
+
+    def clean_image(self):
+        return normalize_shop_image(self.cleaned_data.get("image"), (1600, 2000))
+
+
+class CollectionAdminForm(forms.ModelForm):
+    class Meta:
+        model = Collection
+        fields = "__all__"
+
+    def clean_lookbook_image(self):
+        return normalize_shop_image(self.cleaned_data.get("lookbook_image"), (1200, 1500))
+
+
+def normalize_shop_image(uploaded, max_size):
+    if not uploaded or not hasattr(uploaded, "content_type"):
+        return uploaded
+    if uploaded.size > 5 * 1024 * 1024:
+        raise forms.ValidationError("Choose an image under 5 MB.")
+    try:
+        with catch_warnings():
+            simplefilter("error", Image.DecompressionBombWarning)
+            uploaded.seek(0)
+            with Image.open(uploaded) as photo:
+                if photo.format not in {"JPEG", "PNG", "WEBP"} or photo.width * photo.height > 16_000_000:
+                    raise forms.ValidationError("Choose a JPEG, PNG, or WebP up to 16 megapixels.")
+                normalized = ImageOps.exif_transpose(photo).convert("RGB")
+                normalized.thumbnail(max_size)
+                buffer = BytesIO()
+                normalized.save(buffer, "WEBP", quality=85)
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
+        raise forms.ValidationError("The uploaded image could not be read.") from error
+    return ContentFile(buffer.getvalue(), name="image.webp")

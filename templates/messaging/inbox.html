@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Messages · Drape &amp; Co.{% endblock %}
+{% block content %}
+<div class="shell interior">
+  <header class="page-heading">
+    <h1>{% if staff_inbox %}Shop support inbox{% else %}Messages{% endif %}</h1>
+    {% if not staff_inbox %}
+      <form method="post" action="{% url 'messaging:start' %}">
+        {% csrf_token %}<button class="button secondary" type="submit">Contact shop support</button>
+      </form>
+    {% endif %}
+  </header>
+  {% if page_obj.object_list %}
+    <ul class="commerce-list">
+      {% for thread in page_obj %}
+        <li class="commerce-panel list-row">
+          <div>
+            <h2><a href="{{ thread.get_absolute_url }}">{{ thread.subject }}</a></h2>
+            {% if staff_inbox %}<p>{{ thread.customer.username }}</p>{% endif %}
+          </div>
+          <time datetime="{{ thread.updated_at|date:'c' }}">{{ thread.updated_at|date:"j M Y, H:i" }}</time>
+        </li>
+      {% endfor %}
+    </ul>
+    {% include "_pagination.html" %}
+  {% else %}
+    <p class="empty-note">There are no conversations yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

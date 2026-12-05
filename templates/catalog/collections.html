@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}Collections — Drape &amp; Co.{% endblock %}
+{% block content %}
+  <div class="shell interior">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{% url 'catalog:home' %}">Home</a><span aria-hidden="true">/</span>Collections</nav>
+    <div class="page-heading"><h1>Collections</h1></div>
+    {% include 'catalog/_collections.html' %}
+  </div>
+{% endblock %}

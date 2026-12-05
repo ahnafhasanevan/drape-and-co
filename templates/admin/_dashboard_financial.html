@@ -1,0 +1,28 @@
+<section id="reports" class="dashboard-panel" aria-labelledby="dashboard-reports-title">
+  <div class="dashboard-panel-head">
+    <div>
+      <h2 id="dashboard-reports-title">Financial report</h2>
+      <p>{% if filters.source == "demo" %}Sample history{% else %}Recorded paid orders{% endif %} · BDT</p>
+    </div>
+    <a class="button secondary" href="{% url 'admin:sales_csv' %}?source={{ filters.source }}&amp;period={{ filters.period }}">Download trend CSV</a>
+  </div>
+  <div class="dashboard-table-wrap" tabindex="0" role="region" aria-label="Daily, weekly and monthly financial totals">
+    <table class="dashboard-table">
+      <thead><tr>
+        <th scope="col">Period to date</th><th scope="col">Orders</th><th scope="col">Units</th>
+        <th scope="col">Merchandise</th><th scope="col">Delivery</th><th scope="col">Gross paid</th><th scope="col">Average order</th>
+      </tr></thead>
+      <tbody>
+        {% for label, start, totals in sales.summaries %}
+          <tr>
+            <th scope="row">{{ label }} <small>Since {{ start|date:"j M" }}</small></th>
+            <td>{{ totals.orders }}</td><td>{{ totals.units }}</td>
+            <td>৳{{ totals.merchandise|floatformat:"2g" }}</td><td>৳{{ totals.delivery|floatformat:"2g" }}</td>
+            <td><strong>৳{{ totals.gross|floatformat:"2g" }}</strong></td>
+            <td>৳{{ totals.average_order|floatformat:"2g" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

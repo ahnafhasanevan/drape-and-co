@@ -1,0 +1,29 @@
+@font-face {
+  font-family: "DM Sans";
+  src: url("../fonts/dm-sans.ttf") format("truetype");
+  font-weight: 100 1000;
+  font-display: swap;
+}
+
+html:root, html[data-theme="light"], html[data-theme="dark"] {
+  --font-family-primary: "DM Sans", system-ui, sans-serif;
+  --primary: #28675a;
+  --secondary: #143c36;
+  --accent: #f2d7a7;
+  --primary-fg: #fffdf8;
+  --header-link-color: #fffdf8;
+  --default-button-hover-bg: #0e2c27;
+}
+
+html[data-theme="light"] {
+  --body-bg: #fffdf8;
+  --link-fg: #215e50;
+  --link-hover-color: #91492d;
+  --selected-bg: #eaf0e8;
+}
+
+html[data-theme="dark"] { --link-fg: #bce9d9; --link-hover-color: #f5caa2; }
+@media (prefers-color-scheme: light) {
+  html[data-theme="auto"] { --body-bg: #fffdf8; --link-fg: #215e50; --link-hover-color: #91492d; --selected-bg: #eaf0e8; }
+}
+#site-name a span { margin-left: .4em; font-size: .57em; letter-spacing: .04em; }

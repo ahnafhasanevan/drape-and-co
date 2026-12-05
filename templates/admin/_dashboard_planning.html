@@ -1,0 +1,93 @@
+<section id="planning" class="dashboard-panel" aria-labelledby="dashboard-planning-title">
+  <div class="dashboard-panel-head">
+    <div><h2 id="dashboard-planning-title">Forecast and restocking</h2>
+      <p>{{ plan.days }}-day demand estimate · {% if filters.source == "demo" %}Sample history{% else %}Recorded orders{% endif %}</p></div>
+  </div>
+  <form method="get" action="{% url 'admin:index' %}#planning" class="dashboard-filters dashboard-plan-filters" data-dashboard-form>
+    <input type="hidden" name="source" value="{{ filters.source }}">
+    <input type="hidden" name="period" value="{{ filters.period }}">
+    <div class="field">
+      <label for="dashboard-lead">Supplier lead time (days)</label>
+      <input id="dashboard-lead" type="number" min="1" max="90" name="lead_days" value="{{ plan.lead_days }}" required>
+    </div>
+    <div class="field">
+      <label for="dashboard-buffer">Stock buffer (days)</label>
+      <input id="dashboard-buffer" type="number" min="0" max="30" name="buffer_days" value="{{ plan.buffer_days }}" required>
+    </div>
+    <button id="dashboard-recalculate" type="submit" class="button secondary">Recalculate</button>
+  </form>
+
+  {% if plan.eligible %}
+    <dl class="dashboard-payment-grid dashboard-plan-kpis">
+      <div><dt>Forecast units</dt><dd>{{ plan.forecast_units|floatformat:1 }}</dd></div>
+      <div><dt>Projected merchandise</dt><dd>৳{{ plan.projected_merchandise|floatformat:"2g" }}</dd></div>
+      <div><dt>Suggested reorder units</dt><dd>{{ plan.reorder_units }}</dd></div>
+      <div><dt>Variants with enough history</dt><dd>{{ plan.eligible }} <span>of {{ plan.all_skus }}</span></dd></div>
+    </dl>
+  {% else %}
+    <p class="dashboard-empty">No variants have enough recorded demand for a forecast yet. Each forecast needs eight completed weeks of history, with sales in at least three of those weeks.</p>
+  {% endif %}
+
+  {% if plan.segments %}
+    <div class="dashboard-table-wrap" tabindex="0" role="region" aria-label="Demand and restocking by segment">
+      <table class="dashboard-table">
+        <thead><tr><th scope="col">Segment</th><th scope="col">Forecast coverage</th><th scope="col">Units in {{ plan.days }} days</th>
+          <th scope="col">Projected merchandise</th><th scope="col">Suggested reorder</th></tr></thead>
+        <tbody>
+          {% for row in plan.segments %}
+            <tr><th scope="row">{{ row.segment }}</th><td>{{ row.eligible }} of {{ row.total_skus }}</td>
+              <td>{% if row.eligible %}{{ row.forecast|floatformat:1 }}{% else %}Insufficient history{% endif %}</td>
+              <td>{% if row.eligible %}৳{{ row.merchandise|floatformat:"2g" }}{% else %}—{% endif %}</td>
+              <td>{% if row.eligible %}{{ row.reorder }}{% else %}—{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  {% if plan.eligible %}
+    <div class="dashboard-restock">
+      <h3>Products to restock</h3>
+      {% if plan.rows %}
+        <div class="dashboard-filters dashboard-restock-filters" data-restock-filters hidden>
+          <div class="field">
+            <label for="dashboard-restock-query">Find a product or SKU</label>
+            <input id="dashboard-restock-query" type="search">
+          </div>
+          <div class="field">
+            <label for="dashboard-restock-segment">Segment</label>
+            <select id="dashboard-restock-segment">
+              <option value="">All segments</option>
+              {% for group in plan.segments %}<option value="{{ group.segment }}">{{ group.segment }}</option>{% endfor %}
+            </select>
+          </div>
+          <p class="dashboard-restock-count" role="status" data-restock-count></p>
+        </div>
+        <div class="dashboard-table-wrap dashboard-reorder-table" tabindex="0" role="region" aria-label="Products to restock">
+          <table class="dashboard-table">
+            <thead><tr>
+              <th scope="col">Product and SKU</th><th scope="col">Available</th><th scope="col">Forecast</th>
+              <th scope="col">Target stock</th><th scope="col">Suggested reorder</th>
+            </tr></thead>
+            <tbody>
+              {% for row in plan.rows %}
+                <tr data-restock-segment="{{ row.segment }}" data-restock-sku="{{ row.variant.sku }}">
+                  <th scope="row"><a href="{% url 'admin:catalog_variant_change' row.variant.pk %}">{{ row.variant.product.name }}</a>
+                    <small>{{ row.variant.sku }} · {{ row.segment }}</small></th>
+                  <td>{{ row.variant.available }}</td>
+                  <td title="{{ row.method }} · {{ row.backtest_error|floatformat:1 }} units mean absolute error in weekly backtests">{{ row.forecast|floatformat:1 }}</td>
+                  <td>{{ row.target }}</td>
+                  <td><strong class="dashboard-reorder-count">{{ row.reorder }}</strong></td>
+                </tr>
+              {% endfor %}
+              <tr data-restock-empty hidden><td colspan="5">No products match these filters.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="dashboard-note">Available stock meets the current targets for the variants with enough history.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+  <p class="dashboard-note">Forecasts use completed sales weeks and current prices. Restock targets cover expected demand during supplier lead time plus the stock buffer, using currently available stock.</p>
+</section>

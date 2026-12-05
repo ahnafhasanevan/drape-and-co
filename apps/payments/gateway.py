@@ -1,0 +1,157 @@
+import json
+import logging
+from decimal import Decimal, InvalidOperation
+from urllib.error import URLError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from django.conf import settings
+from django.urls import reverse
+
+from apps.orders.models import PaymentAttempt, PaymentState
+from apps.orders.services import claim_gateway_start, record_payment
+
+
+logger = logging.getLogger(__name__)
+SANDBOX = "https://sandbox.sslcommerz.com"
+VALID = {"VALID", "VALIDATED"}
+TERMINAL_FAILURE = {"FAILED", "CANCELLED", "EXPIRED"}
+
+
+class GatewayUnavailable(Exception):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def configured():
+    if settings.PAYMENT_MODE == PaymentAttempt.Mode.SIMULATOR:
+        return True
+    if settings.PAYMENT_MODE != PaymentAttempt.Mode.SANDBOX:
+        return False
+    try:
+        callback = urlsplit(settings.SSL_CALLBACK_ORIGIN)
+        return bool(
+            settings.SSL_STORE_ID and settings.SSL_STORE_PASSWORD
+            and callback.scheme == "https" and callback.hostname and callback.netloc
+            and not (callback.username or callback.password or callback.path or callback.query or callback.fragment)
+        )
+    except ValueError:
+        return False
+
+
+def _request(path, fields, *, post=False):
+    parameters = urlencode({
+        **fields,
+        "store_id": settings.SSL_STORE_ID,
+        "store_passwd": settings.SSL_STORE_PASSWORD,
+        "format": "json",
+    })
+    req = Request(SANDBOX + path, data=parameters.encode()) if post else Request(f"{SANDBOX}{path}?{parameters}")
+    try:
+        with build_opener(NoRedirect).open(req, timeout=8) as response:
+            payload = json.loads(response.read(512 * 1024))
+    except (URLError, OSError, ValueError):
+        raise GatewayUnavailable from None
+    if not isinstance(payload, dict):
+        raise GatewayUnavailable
+    return payload
+
+
+def start_sandbox(attempt):
+    if not configured() or not claim_gateway_start(attempt):
+        return
+    order = attempt.order
+    callback = settings.SSL_CALLBACK_ORIGIN
+    return_url = callback + reverse("payments:return")
+    fields = {
+        "tran_id": attempt.transaction_id,
+        "total_amount": str(order.total),
+        "currency": order.currency,
+        "success_url": return_url,
+        "fail_url": return_url,
+        "cancel_url": return_url,
+        "ipn_url": callback + reverse("payments:ipn"),
+        "cus_name": order.recipient[:50],
+        "cus_email": order.customer.email,
+        "cus_phone": order.phone,
+        "cus_add1": order.address[:50],
+        "cus_add2": order.address[50:100],
+        "cus_city": order.city[:50],
+        "cus_state": order.city[:50],
+        "cus_postcode": order.postcode,
+        "cus_country": "Bangladesh",
+        "shipping_method": "Courier",
+        "num_of_item": order.lines.count(),
+        "product_name": "Drape & Co. lungis",
+        "product_category": "Clothing",
+        "product_profile": "physical-goods",
+    }
+    try:
+        response = _request("/gwprocess/v4/api.php", fields, post=True)
+        if response.get("status") == "FAILED":
+            record_payment(attempt, PaymentState.FAILED)
+            return
+        url = response.get("GatewayPageURL", "")
+        if not isinstance(url, str):
+            raise GatewayUnavailable
+        location = urlsplit(url)
+        if response.get("status") != "SUCCESS" or location.scheme != "https" or location.netloc != "sandbox.sslcommerz.com":
+            raise GatewayUnavailable
+        if len(url) > 1000 or any(char.isspace() or ord(char) < 32 for char in url):
+            raise GatewayUnavailable
+        PaymentAttempt.objects.filter(pk=attempt.pk, state=PaymentState.PENDING).update(gateway_url=url)
+    except (GatewayUnavailable, ValueError):
+        logger.warning("SSLCOMMERZ session state is unknown for attempt %s", attempt.pk)
+
+
+def _validated_result(attempt, val_id):
+    details = _request("/validator/api/validationserverAPI.php", {"val_id": val_id, "v": 1})
+    if details.get("tran_id") != attempt.transaction_id or details.get("status") not in VALID:
+        return PaymentState.PENDING
+    try:
+        amount = Decimal(str(details["amount"]))
+        currency_amount = Decimal(str(details["currency_amount"]))
+        if (
+            amount != attempt.order.total or currency_amount != attempt.order.total
+            or details.get("currency") != attempt.order.currency
+            or details.get("currency_type") != attempt.order.currency
+            or str(details.get("risk_level")) != "0"
+        ):
+            return PaymentState.REVIEW
+    except (KeyError, InvalidOperation):
+        return PaymentState.REVIEW
+    return PaymentState.PAID
+
+
+def reconcile_attempt(attempt, val_id=""):
+    if attempt.mode != PaymentAttempt.Mode.SANDBOX or not configured():
+        raise GatewayUnavailable
+    if attempt.state == PaymentState.PAID:
+        return
+    if val_id:
+        result = _validated_result(attempt, val_id)
+    else:
+        details = _request(
+            "/validator/api/merchantTransIDvalidationAPI.php", {"tran_id": attempt.transaction_id, "v": 1},
+        )
+        if details.get("APIConnect") != "DONE" or not isinstance(details.get("element"), list):
+            raise GatewayUnavailable
+        rows = [
+            row for row in details["element"]
+            if isinstance(row, dict) and row.get("tran_id") == attempt.transaction_id
+        ]
+        validated_ids = {row.get("val_id") for row in rows if row.get("status") in VALID and isinstance(row.get("val_id"), str)}
+        validated_ids.discard("")
+        if len(validated_ids) > 1:
+            result = PaymentState.REVIEW
+        elif validated_ids:
+            result = _validated_result(attempt, validated_ids.pop())
+        elif rows and all(row.get("status") in TERMINAL_FAILURE for row in rows):
+            result = PaymentState.FAILED
+        else:
+            result = PaymentState.PENDING
+    record_payment(attempt, result)

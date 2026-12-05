@@ -3,14 +3,17 @@ from pathlib import Path
 
 from django.conf import global_settings
 
+from .static_headers import add_static_headers
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = False
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 INSTALLED_APPS = [
-    "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
+    "apps.shop_admin.apps.ShopAdminConfig", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
-    "apps.accounts.apps.AccountsConfig", "apps.catalog",
+    "apps.accounts.apps.AccountsConfig", "apps.catalog", "apps.cart.apps.CartConfig",
+    "apps.orders", "apps.messaging",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -31,6 +34,8 @@ TEMPLATES = [{
         "django.template.context_processors.request",
         "django.contrib.auth.context_processors.auth",
         "django.contrib.messages.context_processors.messages",
+        "apps.cart.context_processors.cart_badge",
+        "apps.catalog.context_processors.collection_navigation",
     ]},
 }]
 DATABASES = {"default": {
@@ -38,8 +43,20 @@ DATABASES = {"default": {
     "PASSWORD": os.environ["POSTGRES_PASSWORD"], "HOST": os.environ.get("DB_HOST", "db"),
     "PORT": os.environ.get("DB_PORT", "5432"),
 }}
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache",
-                      "LOCATION": os.environ.get("REDIS_URL", "redis://redis:6379/0")}}
+REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": REDIS_URL}}
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        # Channels waits five seconds for an idle queue before polling it again.
+        "CONFIG": {"hosts": [{"address": REDIS_URL, "socket_connect_timeout": 2, "socket_timeout": 10}]},
+    },
+}
+
+PAYMENT_MODE = os.environ.get("PAYMENT_MODE", "simulator")
+SSL_STORE_ID = os.environ.get("SSL_STORE_ID", "")
+SSL_STORE_PASSWORD = os.environ.get("SSL_STORE_PASSWORD", "")
+SSL_CALLBACK_ORIGIN = os.environ.get("SSL_CALLBACK_ORIGIN", "").rstrip("/")
 
 AUTH_USER_MODEL = "accounts.User"
 AUTHENTICATION_BACKENDS = ["apps.accounts.backends.ThrottledModelBackend"]
@@ -68,6 +85,7 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
+WHITENOISE_ADD_HEADERS_FUNCTION = add_static_headers
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

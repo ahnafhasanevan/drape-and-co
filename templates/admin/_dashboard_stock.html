@@ -1,0 +1,38 @@
+<section id="inventory" class="dashboard-panel dashboard-stock" aria-labelledby="dashboard-stock-title">
+  <div class="dashboard-panel-head">
+    <div><h2 id="dashboard-stock-title">Stock by segment</h2>
+      <p>Active catalog · available units</p></div>
+  </div>
+  {% if stock.skus %}
+    <div class="dashboard-stock-mix">
+      <div class="dashboard-donut" style="--stock-mix: {{ stock.stock_mix }}" aria-hidden="true">
+        <div><strong>{{ stock.available }}</strong><small>available</small></div>
+      </div>
+      <ul class="dashboard-stock-legend">
+        {% for row in stock.segments %}
+          <li><span class="dashboard-swatch" style="--segment-colour: {{ row.segment.colour }}" aria-hidden="true"></span>
+            <span>{{ row.segment.name }}</span><strong>{{ row.segment.available }}</strong></li>
+        {% endfor %}
+      </ul>
+    </div>
+    <details class="dashboard-disclosure" id="dashboard-stock-data">
+      <summary id="dashboard-stock-data-summary">Available and reserved stock</summary>
+      <ul class="dashboard-stock-bars">
+        {% for row in stock.segments %}
+          <li>
+            <div class="dashboard-bar-caption">
+              <span>{{ row.segment.name }}</span><small>{{ row.segment.available }} available · {{ row.segment.reserved }} reserved</small>
+            </div>
+            <div class="dashboard-stock-track" aria-hidden="true" style="--segment-colour: {{ row.segment.colour }}">
+              <span style="width: {{ row.available_width }}"></span><span class="dashboard-reserved" style="width: {{ row.reserved_width }}"></span>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="dashboard-note">Each variant counts once. Checks and stripes in Deep colours are reported there.</p>
+    </details>
+    <a class="text-link" href="{% url 'admin:catalog_variant_changelist' %}?availability=out">Out-of-stock variants ({{ stock.out_of_stock }})</a>
+  {% else %}
+    <p class="dashboard-note">Inventory appears here after you add an active product and its first variant.</p>
+  {% endif %}
+</section>

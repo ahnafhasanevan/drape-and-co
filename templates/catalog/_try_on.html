@@ -1,0 +1,78 @@
+{% load static %}
+<section class="try-on" id="try-on" aria-labelledby="try-on-title" data-try-on
+         data-pose-worker="{% static 'js/try-on-pose-worker.js' %}">
+  <div class="try-on-heading">
+    <h2 id="try-on-title">Try it on</h2>
+    <p>See how the {{ product.name|lower }} looks on you. Your photo stays in this browser.</p>
+  </div>
+  <p data-try-on-unavailable hidden>This browser cannot display the photo preview. Open the product in a browser with Canvas support to try it on.</p>
+  <noscript><p>Turn on JavaScript to use the photo preview.</p></noscript>
+  <div class="try-on-layout" data-try-on-interface hidden>
+    <div class="try-on-controls">
+      <fieldset class="try-on-modes">
+        <legend>Fitting mode</legend>
+        <div class="try-on-mode-options">
+          <label>
+            <input type="radio" name="try-on-mode" value="automatic" data-try-on-mode checked>
+            <span><strong>Automatic fit</strong><small>Place the lungi for me</small></span>
+          </label>
+          <label>
+            <input type="radio" name="try-on-mode" value="manual" data-try-on-mode>
+            <span><strong>Manual fit</strong><small>Move the fitting guides</small></span>
+          </label>
+        </div>
+      </fieldset>
+      <div class="try-on-input">
+        <input class="visually-hidden" type="file" id="try-on-photo" accept="image/jpeg,image/png,image/webp"
+               aria-describedby="try-on-photo-help" data-try-on-photo>
+        <label class="button" for="try-on-photo" data-try-on-photo-label>Choose a photo</label>
+        <p id="try-on-photo-help">Use a full-length, straight-on photo with your hands clear of your waist. JPG, PNG or WebP up to 20 MB.</p>
+      </div>
+      <div class="try-on-colours">
+        {% if try_on_colours|length > 1 %}
+          <label for="try-on-colour">Preview colour</label>
+        {% else %}
+          <p>Preview colour <strong>{{ selected_variant.label }}</strong></p>
+        {% endif %}
+        <select id="try-on-colour" data-try-on-colour {% if try_on_colours|length == 1 %}hidden{% endif %}>
+          {% for option in try_on_colours %}
+            <option value="{{ option.variant.sku }}" data-swatch="{{ option.variant.swatch }}"
+                    data-texture="{{ option.texture_url }}"
+                    {% if option.variant.sku == selected_variant.sku %}selected{% endif %}>{{ option.variant.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="try-on-fit" data-try-on-fit hidden>
+        <h3>Adjust the fit</h3>
+        <p id="try-on-fit-help">Move the two waist points to your hips and the two hem points near your ankles. You can also select a point and use the arrow keys.</p>
+      </div>
+      <p class="try-on-status" role="status" data-try-on-auto-status hidden></p>
+      <div class="try-on-fit-actions" data-try-on-fit-actions hidden>
+        <button class="button secondary" type="button" aria-pressed="false" data-try-on-original>Show original photo</button>
+        <button class="button secondary" type="button" data-try-on-reset>Reset fit</button>
+      </div>
+      <p class="try-on-status" role="status" data-try-on-status></p>
+      <div class="try-on-output" data-try-on-output hidden>
+        <button class="button" type="button" data-try-on-download>Download preview</button>
+        <button class="quiet-link" type="button" data-try-on-remove>Remove photo</button>
+      </div>
+    </div>
+    <div class="try-on-stage" data-try-on-stage>
+      <figure class="try-on-reference" data-try-on-reference>
+        <img src="{% static 'img/arrival-courtyard.webp' %}" alt="Example of a standing, full-length pose"
+             width="1280" height="960" loading="lazy" decoding="async">
+        <figcaption>Full-length photo example</figcaption>
+      </figure>
+      <div class="try-on-image" data-try-on-image hidden>
+        <canvas role="img" aria-label="Your lungi try-on preview" data-try-on-canvas></canvas>
+        <div class="try-on-guides" aria-label="Fitting points" role="group" data-try-on-guides>
+          <button type="button" aria-label="Left waist point" aria-describedby="try-on-fit-help" data-try-on-guide></button>
+          <button type="button" aria-label="Right waist point" aria-describedby="try-on-fit-help" data-try-on-guide></button>
+          <button type="button" aria-label="Left hem point" aria-describedby="try-on-fit-help" data-try-on-guide></button>
+          <button type="button" aria-label="Right hem point" aria-describedby="try-on-fit-help" data-try-on-guide></button>
+        </div>
+      </div>
+      <span class="panel-loader" data-try-on-loader hidden aria-hidden="true"><span class="loader-icon"></span>Preparing preview</span>
+    </div>
+  </div>
+</section>

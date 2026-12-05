@@ -11,4 +11,8 @@
     </div>
   </a>
   {% if reasons %}<ul class="match-reasons" aria-label="Why this matches">{% for reason in reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
+  {% if try_on and variant %}
+    <a class="text-link finder-try-on" href="{% url 'catalog:detail' product.slug %}?sku={{ variant.sku|urlencode }}#try-on"
+       aria-label="Try on {{ product.name }} in {{ variant.label }}">Try on</a>
+  {% endif %}
 </article>

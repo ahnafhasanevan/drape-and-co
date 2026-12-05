@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load static %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/admin-dashboard.css' %}">
+  {% block admin_head %}{% endblock %}
+{% endblock %}
+{% block header %}
+  <header class="site-header dashboard-header">
+    <div class="dashboard-shell dashboard-header-row">
+      {% include 'catalog/_wordmark.html' with brand_route='admin:index' brand_label='Drape and Co. administration' %}
+      <nav aria-label="Administration">
+        <a class="text-link" href="{% url 'catalog:landing' %}">View storefront</a>
+        {% if has_permission %}
+          <form action="{% url 'admin:logout' %}" method="post">
+            {% csrf_token %}<button class="button secondary" type="submit">Sign out</button>
+          </form>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+{% endblock %}
+{% block footer %}{% endblock %}

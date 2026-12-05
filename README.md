@@ -1,8 +1,8 @@
 # Drape & Co.
 
-A local Docker storefront for Bangladeshi lungis. Browse products in taka, check dimensions and available colours, filter by price or rating, and try the Lungi Finder. Sellers can manage stock, upload variant photos, and archive products through Django admin.
+A local Docker storefront for Bangladeshi lungis. Browse collections, search by product or SKU, filter and sort the catalog, or use the Lungi Finder. Sign in to save lungis, check out with a demo payment, follow orders, and chat with the shop. Sellers manage the catalog, store pages, and fulfillment through Django admin.
 
-![Drape & Co. storefront running locally](docs/screenshots/storefront.jpg)
+[Storefront screenshot from the first classroom demo](docs/screenshots/storefront.jpg)
 
 ## Run locally on Windows
 
@@ -17,9 +17,9 @@ docker compose exec web python manage.py seed_demo
 python scripts/check_local.py
 ```
 
-- **Browse** the [local preview](http://127.0.0.1:8080/) for the public catalog and Finder. Account links lead to HTTPS.
+- **Browse** the [local preview](http://127.0.0.1:8080/). **Enter the store** opens the [storefront home](https://localhost/home/) with the lookbook and catalog. Use the secure storefront to add items or use your account.
 - **Test accounts and admin** with `python scripts/open_test_browser.py`. It verifies the local certificate against this project's Caddy authority and opens [the HTTPS storefront](https://localhost/) in a separate Chrome or Edge test profile. The browser trusts the verified server key for this test process. The Windows trust store stays untouched. Close the test browser before rerunning the command if Caddy rotates its key.
-- **Manage products** in the [seller workspace](https://localhost/admin/). Create a local administrator with `docker compose exec web python manage.py createsuperuser`. Grant catalog permissions to a registered user with `docker compose exec web python manage.py setup_shop_roles --seller USERNAME`.
+- **Manage the shop** in the [seller workspace](https://localhost/admin/). Edit price and stock under Products or Variants. Open a variant to add gallery photos, labels, alternative text, and display order. Under Collections, choose which patterns appear in the dropdown, lookbook, and welcome page. Under Welcome slides, edit the storefront home's carousel. Use Store pages for support and policy copy. Create a local administrator with `docker compose exec web python manage.py createsuperuser`. Grant seller permissions to a registered user with `docker compose exec web python manage.py setup_shop_roles --seller USERNAME`.
 - **Test password recovery** using a fictional email address and the [Mailpit inbox](http://127.0.0.1:8025/). Mail stays on the laptop. Anyone with access to the local inbox can read it.
 - **Stop and resume** with `docker compose down` and `docker compose up -d --wait`. PostgreSQL, uploads, and Caddy state use named volumes. Rerunning `seed_demo` preserves staff edits.
 
@@ -27,9 +27,48 @@ The initial demonstration on the project laptop uses the seller username `shopke
 
 Startup runs migrations, sets up the seller group, and collects static assets. Rebuild after code changes. Keep the private `.env` alongside the checkout for future runs with the existing database.
 
-## Try the Finder
+## Try the collections and saved items
+
+The [welcome landing](http://127.0.0.1:8080/) has three model scenes with an **Autoplay** switch. **Enter the store** opens the separate [storefront home](http://127.0.0.1:8080/home/) with its shoppable lookbook. Hover over **Collections** to browse the six featured patterns. **Hand Painted** includes brush-painted and hand-printed lungis. On phones, tap **Collections**. The logo wave plays once, pauses for two seconds, and repeats. Reduced-motion settings select a still logo, manual slides, and instant navigation.
+
+1. Open **Collections**, then **Deep colours**. Set **Fabric** to Cotton and **Sort by** to Price: low to high. The result cards show the price of the matching variant.
+2. Open a product and use the left and right arrows to browse photos. You can also jump straight to Product photo, Full cloth, Draped view, Weave close-up, or Folded angle. Switching colour loads that variant's gallery. The demo includes five views for each of its 46 designs.
+3. On the secure site, sign in and open a product. Use **Save for later**, then open **Saved** in the header. **Remove from saved** removes the item from your list.
+4. Open **Contact** to start a seller conversation. Use **Track an order** to view your own orders. The footer links to shipping, returns, payment, privacy and demo terms.
+
+## Try a purchase and chat
+
+1. Open the HTTPS storefront. Add two ৳750 indigo variants to the cart and check the **৳1,560** total, including ৳60 delivery. Sign in or create a customer account at checkout to keep the guest cart.
+2. Enter a fictional address and Bangladesh mobile number, review the order, then select **Simulate success**. The order shows a demo receipt and a **Confirmed** delivery event. **Simulate cancellation** releases reserved stock and makes the order eligible for a retry.
+3. Sign in as a seller in a second browser profile. In Django admin, select the order and use **Advance selected paid orders one delivery step** to record Packed, Shipped, and Delivered. The buyer sees the dated timeline under **Orders**.
+4. As the buyer, use **Ask seller** on a product or order. As the seller, open **Messages**, select the conversation, and reply. Replies appear in both windows and stay in the conversation history.
+
+### SSLCOMMERZ sandbox
+
+The local default is `PAYMENT_MODE=simulator`. To use hosted sandbox checkout, set `PAYMENT_MODE=sandbox`, `SSL_STORE_ID`, `SSL_STORE_PASSWORD`, and `SSL_CALLBACK_ORIGIN` in the private `.env`. Use your own test-store credentials and an HTTPS callback origin with no path. Forward that HTTPS origin to the callback-only listener at `http://127.0.0.1:8090`. It accepts only the return and IPN paths. Configure the store's IPN URL as `<SSL_CALLBACK_ORIGIN>/payments/ssl/ipn/` and run `docker compose up -d --wait` to apply the environment changes. Use fictional shipping details and SSLCOMMERZ’s sandbox payment methods. [SSLCOMMERZ integration guide](https://developer.sslcommerz.com/doc/v4/index.html)
+
+The store checks the transaction reference, BDT amount, and risk status with SSLCOMMERZ before marking an order paid. An uncertain result remains pending or under review. Use **Check payment status** on the order page or **Check selected orders with SSLCOMMERZ** in the seller workspace.
+
+## Admin dashboard
+
+Use **Admin sign in** in the top right of the welcome page with a staff account. The [admin dashboard](https://localhost/admin/) links to product, stock, order, and storefront management. Use **Add product** to create a product and its first variant. Use **Stock and pricing** to edit a variant, including its on-hand quantity, price, photos, and try-on swatch. In **Products**, the archive and restore actions control whether shoppers can buy the item.
+
+- **Inventory** shows on-hand, reserved, and available units for each segment. Each active variant counts once. Checked and striped products in Deep colours are reported there.
+- **Sales and finance** show daily, weekly, and monthly trends and period-to-date totals in BDT. Changing the sales source or chart interval refreshes the dashboard in place. Recorded sales use the Dhaka date of payment confirmation. The CSV contains the selected trend intervals. The report shows gross paid receipts, with merchandise and delivery broken out.
+- **Payment assurance** lists real records from this checkout, including the simulator and sandbox. The review queue includes orders and payment attempts flagged for review. The existing SSLCOMMERZ reconciliation action verifies sandbox attempts.
+- **Forecast and restocking** estimates 28 days of unit demand and the merchandise value at current prices. It compares a moving average and a recency-weighted average on prior completed weeks and needs at least eight weeks of history with sales in three. Use **Recalculate** to refresh targets after changing lead time or buffer. Filter the reorder list by product name, SKU, or segment. The suggested quantity is the shortfall against demand during the entered supplier lead time and buffer. Account for any incoming supplier orders when using the suggestion.
+
+The **Sales** source uses reproducible fictional history and opens by default when there are no recorded confirmations. Select **Recorded orders** to use actual order confirmations for sales and forecasts. Inventory and payment status always come from the store database. Fictional history creates no orders or payment records.
+
+## Try the Finder and photo preview
 
 Choose **৳750**, **Cotton**, and **Everyday**. Each result shows the matching variant and explains its eligibility. The initial Indigo Check Lungi has a ৳750 indigo variant and a ৳820 moss variant. Only the indigo variant fits this budget. Rankings run locally.
+
+1. Choose **Try on** under a Finder match, or **Try it on with your photo** on any product page.
+2. Choose a standing, full-length JPG, PNG, or WebP photo. **Automatic fit** estimates the waist and hem from the photo. **Manual fit** lets you drag the waist and hem guides or move them with the arrow keys. You can switch modes on the same photo.
+3. Compare the original photo and preview, switch the preview colour if the product has multiple variants, or download the composite as a PNG. If the automatic fit needs a clearer view, you can choose Manual fit.
+
+The browser runs the bundled MediaPipe Pose Landmarker to place the adjustable 2D fabric overlay, which is drawn with Canvas. The model and its WebAssembly runtime load from the shop on the first automatic fit. Customer photos stay in the browser, and deployment requires no API key or external image service. A seller can set a **Try-on fabric swatch** in each variant's admin form using a rectangular crop of the flat fabric. The demo swatches are crops of the existing catalog artwork. A variant with only a colour swatch previews in that colour.
 
 ## Engineering checks
 
@@ -41,12 +80,12 @@ docker compose exec web python manage.py test
 python scripts/check_local.py
 ```
 
-Django and Daphne serve the application, PostgreSQL stores users and stock, Redis supports login throttling, and Caddy handles HTTPS. Passwords use salted Argon2id. The tests cover account recovery, seller permissions, catalog filters, ranking, upload handling, and stock constraints.
+Django and Daphne serve the application, PostgreSQL stores orders and chat history, Redis supports login throttling and live chat, and Caddy handles HTTPS. Passwords use salted Argon2id. The tests cover account recovery, seller permissions, catalog filters, cart totals, concurrent stock reservations, order ownership, sandbox response handling, delivery transitions, and private WebSocket connections.
 
 ## Project records
 
-The [implementation plan](PROJECT_PLAN.md) tracks milestone evidence. The [prompts log](PROMPTS_LOG.md) records development and artwork prompts. Cart, checkout, SSLCOMMERZ sandbox payments, delivery tracking, and live buyer–seller messaging are planned.
+The [implementation plan](PROJECT_PLAN.md) tracks milestone evidence. The [prompts log](PROMPTS_LOG.md) records development and artwork prompts.
 
-The 12 seeded products, their prices, and their ratings are fictional. The cover and six product photographs are AI-generated illustrations for this demo. The licenses for the locally served Spectral and DM Sans fonts are in [static/fonts](static/fonts/).
+The 52 seeded products, prices, and ratings are fictional. Thirty products expand Print & Batik, Solid, Dobby & Jacquard, Hand Painted, Block Print, and Deep colours with five new designs each. The added designs in Hand Painted are hand-printed. The campaign, lookbook, and catalog photographs are AI-generated illustrations. The Deep colours collection takes visual cues from [Swan Lungi](https://swanlungi.com/product-category/ডিপ-কালার-সাড়ে-পাঁচ-হাত/) and the shopping routes and welcome page take cues from [Amanat Shah Lungi](https://amanatshahlungi.com/). The licenses for the locally served Spectral and DM Sans fonts are in [static/fonts](static/fonts/).
 
-[360 px mobile product-page screenshot](docs/screenshots/product-mobile.jpg)
+[360 px product-page screenshot from the first classroom demo](docs/screenshots/product-mobile.jpg)

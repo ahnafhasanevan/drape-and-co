@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Site map — Drape &amp; Co.{% endblock %}
+{% block content %}
+  <div class="shell interior">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="{% url 'catalog:home' %}">Home</a><span aria-hidden="true">/</span>Site map</nav>
+    <div class="page-heading"><h1>Site map</h1></div>
+    <div class="sitemap-grid">
+      <nav class="info-links commerce-panel" aria-label="Catalog"><h2>Catalog</h2>
+        <a href="{% url 'catalog:landing' %}">Welcome</a>
+        <a href="{% url 'catalog:shop' %}">Shop all</a>
+        <a href="{% url 'catalog:collections' %}">Collections</a>
+        <a href="{% url 'catalog:finder' %}">Lungi Finder</a>
+        {% for collection in collections %}<a href="{{ collection.get_absolute_url }}">{{ collection.name }}</a>{% endfor %}
+        {% for category in categories %}<a href="{% url 'catalog:shop' %}?category={{ category.slug|urlencode }}">{{ category.name }}</a>{% endfor %}
+      </nav>
+      <nav class="info-links commerce-panel" aria-label="Shopping and account"><h2>Shopping &amp; account</h2>
+        <a href="{% url 'cart:detail' %}">Cart</a>
+        <a href="{% url 'catalog:saved_products' %}">Saved items</a>
+        <a href="{% url 'orders:history' %}">Track an order</a>
+        <a href="{% url 'accounts:profile' %}">Account</a>
+        <a href="{% url 'messaging:inbox' %}">Messages</a>
+      </nav>
+      <nav class="info-links commerce-panel" aria-label="Store information"><h2>Store information</h2>
+        {% for page in pages %}<a href="{{ page.get_absolute_url }}">{{ page.title }}</a>{% endfor %}
+      </nav>
+    </div>
+  </div>
+{% endblock %}

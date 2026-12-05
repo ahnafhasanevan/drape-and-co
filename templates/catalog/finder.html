@@ -5,7 +5,7 @@
     <nav class="crumbs" aria-label="Breadcrumb"><a href="{% url 'catalog:home' %}">Home</a><span aria-hidden="true">/</span>Lungi Finder</nav>
     <div class="finder-panel">
       <div class="finder-intro"><span class="thread-rule" aria-hidden="true"></span><h1>Lungi <em>Finder</em></h1>
-        <p>Choose your budget, fabric, and occasion to find up to three in-stock lungis and see why each one fits.</p></div>
+        <p>Choose your budget, fabric, and occasion to find up to three in-stock lungis. You can try on any match with your own photo.</p></div>
       <form method="get" action="{% url 'catalog:finder' %}" class="finder-form">
         {{ form.non_field_errors }}
         {% for field in form %}<div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endfor %}
@@ -17,7 +17,7 @@
     <section class="collection finder-results" aria-labelledby="match-title">
       <div class="section-heading"><h2 id="match-title">Your matches</h2></div>
       <div class="products">
-        {% for match in matches %}{% include 'catalog/_card.html' with product=match.product variant=match.variant reasons=match.reasons %}
+        {% for match in matches %}{% include 'catalog/_card.html' with product=match.product variant=match.variant reasons=match.reasons try_on=True %}
         {% empty %}<div class="empty-note"><h3>No in-stock matches</h3><p>Try a higher budget or browse the collection to explore other weaves.</p><a class="text-link" href="{% url 'catalog:shop' %}">Browse lungis</a></div>{% endfor %}
       </div>
     </section>

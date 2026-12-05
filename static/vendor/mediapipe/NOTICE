@@ -1,0 +1,17 @@
+MediaPipe Tasks Vision 0.10.35 and MediaPipe Pose Landmarker Lite
+Copyright The MediaPipe Authors and Google LLC.
+Apache License, Version 2.0. See LICENSE.
+
+The JavaScript bundle, its source map, and the classic WebAssembly loaders
+and binaries come from the unmodified npm package. The CommonJS bundle is
+served as vision_bundle.js so the browser worker receives a JavaScript MIME type.
+The original source map retains notices for upstream JavaScript components.
+
+https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.35.tgz
+https://github.com/google-ai-edge/mediapipe
+
+The unmodified Pose Landmarker Lite float16 v1 model comes from MediaPipe.
+SHA256: 59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a
+
+https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite

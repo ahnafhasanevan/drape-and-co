@@ -1,0 +1,7 @@
+{% load static %}
+<a class="site-logo" href="{% url brand_route %}" aria-label="{{ brand_label }}">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="{% static 'img/drape-logo.png' %}">
+    <img src="{% static 'img/drape-logo.gif' %}" alt="" width="416" height="102">
+  </picture>
+</a>

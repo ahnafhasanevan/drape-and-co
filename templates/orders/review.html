@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Review order · Drape &amp; Co.{% endblock %}
+{% block content %}
+<div class="shell interior">
+  <header class="page-heading"><h1>Review order</h1></header>
+  <div class="commerce-columns">
+    <section class="commerce-panel">
+      <h2>Delivery address</h2>
+      <address>{{ draft.shipping.recipient }}<br>{{ draft.shipping.address|linebreaksbr }}<br>{{ draft.shipping.city }} {{ draft.shipping.postcode }}<br>Bangladesh<br>{{ draft.shipping.phone }}</address>
+      <a class="text-link" href="{% url 'checkout:shipping' %}">Edit delivery details</a>
+    </section>
+    <section class="commerce-panel commerce-summary">
+      {% include "orders/_quote.html" %}
+      {% if payment_mode == 'simulator' %}<p>Simulated payment for the demo.</p>{% else %}<p>You’ll continue to the SSLCOMMERZ sandbox.</p>{% endif %}
+      <form method="post" action="{% url 'checkout:pay' %}">
+        {% csrf_token %}<input type="hidden" name="key" value="{{ draft.key }}">
+        <button class="button money" type="submit">Pay ৳{{ quote.total|floatformat:2 }}</button>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}

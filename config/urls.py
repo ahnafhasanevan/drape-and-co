@@ -13,11 +13,14 @@ def health(request):
     return HttpResponse("ready", content_type="text/plain")
 
 
-admin.site.site_header = "Drape & Co. | Seller workspace"
-admin.site.site_title = "Drape & Co."
 urlpatterns = [
     path("health/", health),
     path("admin/", admin.site.urls),
     path("accounts/", include("apps.accounts.urls")),
+    path("cart/", include("apps.cart.urls")),
+    path("checkout/", include("apps.orders.checkout_urls")),
+    path("orders/", include("apps.orders.urls")),
+    path("payments/", include("apps.payments.urls")),
+    path("messages/", include("apps.messaging.urls")),
     path("", include("apps.catalog.urls")),
 ]

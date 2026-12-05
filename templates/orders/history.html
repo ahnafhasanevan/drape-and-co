@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Your orders · Drape &amp; Co.{% endblock %}
+{% block content %}
+<div class="shell interior">
+  <header class="page-heading"><h1>Your orders</h1></header>
+  {% if page_obj.object_list %}
+    <ul class="commerce-list">
+      {% for order in page_obj %}
+        <li class="commerce-panel list-row">
+          <div><h2><a href="{{ order.get_absolute_url }}">Order {{ order.reference }}</a></h2>
+            <p>{{ order.created_at|date:"j M Y, H:i" }} · {% if order.payment_state == 'paid' %}{{ order.get_delivery_state_display }}{% else %}{{ order.get_payment_state_display }}{% endif %}</p>
+          </div>
+          <strong class="money">৳{{ order.total|floatformat:2 }}</strong>
+        </li>
+      {% endfor %}
+    </ul>
+    {% include "_pagination.html" %}
+  {% else %}
+    <div class="empty-note"><p>You haven’t placed any orders yet.</p><a class="button" href="{% url 'catalog:shop' %}">Shop collection</a></div>
+  {% endif %}
+</div>
+{% endblock %}
