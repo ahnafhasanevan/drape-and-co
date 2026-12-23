@@ -241,7 +241,7 @@ Follow the [README](README.md) for the tested Docker commands. On this laptop, p
 1. Open the shop on a narrow screen, choose fabric and budget in the Finder, and explain why a particular checked lungi was recommended.
 2. Open the shortlisted variant, send the seller a question, and reply from a separate staff session. Refresh the buyer's page to show that history is saved.
 3. Add the item, review shipping and the BDT total, and complete the sandbox payment. Show the same order reference and total in the buyer receipt and seller view.
-4. Mark the order shipped, then delivered. Show the dated buyer timeline, submit a rating, and demonstrate the catalog rating filter.
+4. Move the order through its shipping stages to delivered. Show the dated buyer timeline, submit a rating, and demonstrate the catalog rating filter.
 5. Show the password-test summary, two-customer access test, measured page loads, restore result, and GitHub prompts log. If the internet is down, use the labeled simulator for interaction and the recorded sandbox run for payment evidence.
 
 ### Decisions to revisit

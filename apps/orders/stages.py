@@ -18,16 +18,16 @@ class Stage(NamedTuple):
 STAGES = (
     Stage(DeliveryState.CONFIRMED, "Order Placement", "Order Received & Validated",
           "We have your payment and are preparing your lungis."),
-    Stage(DeliveryState.SHIPPED, "Carrier Handoff", "Ready for Pickup / Manifested",
-          "Your parcel is packed and handed to the courier."),
+    Stage(DeliveryState.PACKED, "Carrier Handoff", "Ready for Pickup / Manifested",
+          "Your parcel is packed and waiting for the courier to collect it."),
     Stage(DeliveryState.OUT_FOR_DELIVERY, "Final Mile", "Last-Mile Dispatch",
           "The courier is bringing your parcel to you."),
     Stage(DeliveryState.DELIVERED, "Completion", "Proof of Delivery (POD) & Settlement",
           "Your parcel has been delivered."),
 )
 STAFF_LABELS = {DeliveryState.PENDING: DeliveryState.PENDING.label, **{stage.state: stage.staff_label for stage in STAGES}}
-# Orders handled before the four-stage flow keep their original history entry.
-RETIRED_LABELS = {"packed": "Packed (retired step)"}
+# A few older orders keep an extra history entry from the earlier wording.
+RETIRED_LABELS = {"shipped": "Shipped (retired step)"}
 
 
 def staff_label(state):

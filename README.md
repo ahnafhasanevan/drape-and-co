@@ -46,11 +46,11 @@ The [welcome landing](http://127.0.0.1:8080/) has three model scenes with an **A
 | Stage | Customer sees | Admin sees |
 |---|---|---|
 | 1. Order Placement | Order Placed / Confirmed | Order Received & Validated |
-| 2. Carrier Handoff | Shipped / Dispatched | Ready for Pickup / Manifested |
+| 2. Carrier Handoff | Packed, Awaiting Courier | Ready for Pickup / Manifested |
 | 3. Final Mile | Out for Delivery | Last-Mile Dispatch |
 | 4. Completion | Delivered | Proof of Delivery (POD) & Settlement |
 
-Both sets of wording live in `apps/orders/stages.py` and `DeliveryState`. Orders marked Packed under the earlier flow return to stage 1, because the parcel had not left the shop. Their packed event stays in the admin history.
+Both sets of wording live in `apps/orders/stages.py` and `DeliveryState`. Move an order to stage 3 when the courier collects the parcel. Orders from the earlier flow keep their dates: Packed becomes stage 2, and Shipped becomes stage 3 because the courier already had the parcel.
 
 ### SSLCOMMERZ sandbox
 

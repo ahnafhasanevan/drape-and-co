@@ -17,7 +17,7 @@ class DeliveryState(models.TextChoices):
     PENDING = "pending", "Awaiting payment"
     # These labels are what customers read. Staff wording lives beside them in stages.py.
     CONFIRMED = "confirmed", "Order Placed / Confirmed"
-    SHIPPED = "shipped", "Shipped / Dispatched"
+    PACKED = "packed", "Packed, Awaiting Courier"
     OUT_FOR_DELIVERY = "out_for_delivery", "Out for Delivery"
     DELIVERED = "delivered", "Delivered"
 

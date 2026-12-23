@@ -113,7 +113,7 @@ class ShoppingTests(TestCase):
         self.assertEqual(order.delivery_state, DeliveryState.CONFIRMED)
 
         self.seller.refresh_from_db()
-        for expected in (DeliveryState.SHIPPED, DeliveryState.OUT_FOR_DELIVERY, DeliveryState.DELIVERED):
+        for expected in (DeliveryState.PACKED, DeliveryState.OUT_FOR_DELIVERY, DeliveryState.DELIVERED):
             self.assertTrue(advance_delivery(order, self.seller))
             order.refresh_from_db()
             self.assertEqual(order.delivery_state, expected)
@@ -131,19 +131,19 @@ class ShoppingTests(TestCase):
         orders_url = reverse("admin:orders_order_changelist")
         staff = Client()
         staff.force_login(self.seller)
-        unpaid = staff.post(stage_url, {"stage": "shipped"}, secure=True, HTTP_ACCEPT="application/json").json()
+        unpaid = staff.post(stage_url, {"stage": "packed"}, secure=True, HTTP_ACCEPT="application/json").json()
         self.assertFalse(unpaid["ok"])
         self.assertNotIn('name="stage"', unpaid["cells"]["process"])
         self.client.post(payment.url, {"outcome": "success"}, secure=True)
 
         self.assertContains(staff.get(orders_url, secure=True), f'formaction="{stage_url}?next=')
-        self.assertEqual(self.client.post(stage_url, {"stage": "shipped"}, secure=True).status_code, 302)
+        self.assertEqual(self.client.post(stage_url, {"stage": "packed"}, secure=True).status_code, 302)
         self.assertEqual(staff.get(stage_url, secure=True).status_code, 405)
         order.refresh_from_db()
         self.assertEqual(order.delivery_state, DeliveryState.CONFIRMED)
 
         for state, staff_text, customer_text in (
-            ("shipped", "Ready for Pickup / Manifested", "Shipped / Dispatched"),
+            ("packed", "Ready for Pickup / Manifested", "Packed, Awaiting Courier"),
             ("out_for_delivery", "Last-Mile Dispatch", "Out for Delivery"),
             ("delivered", "Proof of Delivery (POD) &amp; Settlement", "Delivered"),
         ):
@@ -176,7 +176,7 @@ class ShoppingTests(TestCase):
         stage_url = reverse("admin:orders_order_stage", args=[order.pk])
         filtered = reverse("admin:orders_order_changelist") + "?stage=confirmed"
         self.assertEqual(staff.get(filtered, secure=True).context["cl"].result_count, 1)
-        moved = staff.post(f"{stage_url}?{urlencode({'next': filtered})}", {"stage": "shipped"}, secure=True)
+        moved = staff.post(f"{stage_url}?{urlencode({'next': filtered})}", {"stage": "packed"}, secure=True)
         self.assertRedirects(moved, filtered, fetch_redirect_response=False)
         self.assertEqual(staff.get(filtered, secure=True).context["cl"].result_count, 0)
         outside = staff.post(f"{stage_url}?next=https://example.test/", {"stage": "out_for_delivery"}, secure=True)
@@ -282,7 +282,7 @@ class SandboxContractTests(TestCase):
         checked = staff.post(url, secure=True, HTTP_ACCEPT="application/json").json()
         self.assertTrue(checked["ok"])
         self.assertIn("is-paid", checked["cells"]["payment"])
-        self.assertIn('value="shipped"', checked["cells"]["process"])
+        self.assertIn('value="packed"', checked["cells"]["process"])
         self.assertNotIn(url, checked["cells"]["process"])
 
     @patch("apps.payments.gateway._request")
