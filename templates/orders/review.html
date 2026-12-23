@@ -14,7 +14,7 @@
       {% if payment_mode == 'simulator' %}<p>Simulated payment for the demo.</p>{% else %}<p>You’ll continue to the SSLCOMMERZ sandbox.</p>{% endif %}
       <form method="post" action="{% url 'checkout:pay' %}">
         {% csrf_token %}<input type="hidden" name="key" value="{{ draft.key }}">
-        <button class="button money" type="submit">Pay ৳{{ quote.total|floatformat:2 }}</button>
+        <button class="button pay-button" type="submit">Pay ৳{{ quote.total|floatformat:2 }}</button>
       </form>
     </section>
   </div>

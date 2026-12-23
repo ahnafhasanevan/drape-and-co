@@ -12,11 +12,8 @@
       <section class="commerce-panel">
         <h2>Delivery tracking</h2>
         {% if order.payment_state == 'paid' %}
-          <ol class="delivery-timeline">
-            {% for event in order.delivery_events.all %}
-              <li><strong>{{ event.get_state_display }}</strong><time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"j M Y, H:i" }}</time></li>
-            {% endfor %}
-          </ol>
+          {% if stage_note %}<p>{{ stage_note }}</p>{% endif %}
+          {% include "orders/_tracker.html" %}
         {% elif order.payment_state == 'failed' %}
           <p>Payment was unsuccessful and the items were released. You can retry while the items are available.</p>
         {% elif order.payment_state == 'review' %}

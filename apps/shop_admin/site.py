@@ -11,7 +11,9 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.http import require_safe
 
 from apps.catalog.models import Product, Variant
-from apps.orders.models import Order, PaymentAttempt
+from apps.messaging.models import Conversation
+from apps.messaging.services import awaiting_reply, serves_inbox
+from apps.orders.models import DeliveryState, Order, PaymentAttempt, PaymentState
 
 from .reporting import (
     SALES_PERIODS, SALES_SOURCES, confirmed_sales, demo_history, inventory_plan, inventory_snapshot,
@@ -40,7 +42,7 @@ class ShopAdminSite(AdminSite):
         inventory = all(self.get_model_admin(model).has_view_permission(request) for model in (Product, Variant))
         orders = self.get_model_admin(Order).has_view_permission(request)
         return {
-            "inventory": inventory,
+            "inventory": inventory, "orders": orders, "messages": serves_inbox(request.user),
             "sales": orders and request.user.has_perm("orders.view_orderline"),
             "payments": orders and request.user.has_perm("orders.view_paymentattempt"),
         }
@@ -83,6 +85,10 @@ class ShopAdminSite(AdminSite):
             "access": access, "filters": filters, "source_choices": SALES_SOURCES, "period_choices": SALES_PERIODS,
             "report_date": today, "stock": stock, "sales": report, "plan": plan,
             "payments": payment_overview() if access["payments"] else None,
+            "open_orders": Order.objects.filter(payment_state=PaymentState.PAID).exclude(
+                delivery_state=DeliveryState.DELIVERED,
+            ).count() if access["orders"] else None,
+            "waiting_messages": awaiting_reply(Conversation.objects.all()).count() if access["messages"] else None,
             "payment_environment": dict(PaymentAttempt.Mode.choices).get(settings.PAYMENT_MODE, "Checkout"),
         }
         return super().index(request, extra_context={**context, **(extra_context or {})})

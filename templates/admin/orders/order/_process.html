@@ -1,0 +1,32 @@
+<details class="order-menu" data-order-menu data-order-cell="process">
+  <summary class="order-menu-trigger" aria-label="{% if next_stage and can_change %}Process{% else %}Options for{% endif %} {{ order }}">{% if next_stage and can_change %}Process{% else %}Options{% endif %}</summary>
+  <div class="order-menu-panel">
+    <p class="order-menu-title">{{ order }}</p>
+    <ol class="order-menu-steps">
+      {% for step in steps %}
+        <li class="is-{{ step.status }}{% if step.is_next %} is-next{% endif %}">
+          {% if step.is_next and can_change %}
+            <button type="submit" name="stage" value="{{ step.stage.state }}" data-order-task
+                    formaction="{% url 'admin:orders_order_stage' order.pk %}?next={{ next_url|urlencode:'' }}">
+              <strong>{{ step.stage.staff_label }}</strong>
+              <small>Move here now. Customer sees “{{ step.stage.customer_label }}”</small>
+            </button>
+          {% else %}
+            <span class="order-menu-step"><strong>{{ step.stage.staff_label }}</strong>
+              <small>{% if step.status == 'done' %}Done{% elif step.status == 'current' %}Current stage{% else %}Upcoming{% endif %}</small></span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+    {% if order.payment_state != 'paid' %}<p class="order-menu-note">Shipping starts once the payment is confirmed.</p>{% endif %}
+    <div class="order-menu-links">
+      {% if can_check_payment %}
+        <button type="submit" data-order-task formaction="{% url 'admin:orders_order_payment' order.pk %}?next={{ next_url|urlencode:'' }}">Check payment with SSLCOMMERZ</button>
+      {% endif %}
+      {% if can_message %}
+        <button type="submit" formaction="{% url 'admin:messaging_conversation_order' order.pk %}">Message customer</button>
+      {% endif %}
+      {% if not on_order_page %}<a href="{% url 'admin:orders_order_change' order.pk %}">View order details</a>{% endif %}
+    </div>
+  </div>
+</details>

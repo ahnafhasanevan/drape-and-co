@@ -18,7 +18,7 @@ The [course proposal](./E-Commerce_Platform_Project_Proposal-v2.pdf) supplies th
 | Browse, search, and filter | Find a lungi by name, browse categories such as checked, striped, and plain, and combine category, price range, and minimum star rating. Show fabric, dimensions, pattern, photo, price in BDT, and stock on the product page. |
 | Shopping cart | Add and remove a variant, change quantities, and see subtotal, delivery charge, and final total. Explain stock changes before the customer pays. |
 | Checkout and secure payment | Enter a Bangladesh delivery address and phone number, review the total, and complete hosted SSLCOMMERZ sandbox checkout. Show a receipt only for a verified payment. |
-| Order history and tracking | Reopen a past order and see a dated delivery timeline. Staff can advance a paid order through confirmed, packed, shipped, and delivered. The demo uses manual staff updates. |
+| Order history and tracking | Reopen a past order and see a dated delivery timeline. Staff can advance a paid order through order placement, carrier handoff, final mile, and completion. The demo uses manual staff updates. |
 | Product and stock management | As staff, create a product, edit its price or photo, update variant stock, and remove it from sale. Previously placed orders keep the purchased name, variant, and price. |
 | Real-time messaging | Open a conversation from a product or an owned order. A staff member replies in a second browser session and the reply appears without refreshing. Both can reopen the conversation later. |
 | One student-defined headline feature | Proposed **Lungi Finder**. Show the reviewer how recommendations change with the shopper's answers and available stock. |

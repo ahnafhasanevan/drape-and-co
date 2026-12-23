@@ -40,14 +40,23 @@ The [welcome landing](http://127.0.0.1:8080/) has three model scenes with an **A
 
 1. Open the HTTPS storefront. Add two ৳750 indigo variants to the cart and check the **৳1,560** total, including ৳60 delivery. Sign in or create a customer account at checkout to keep the guest cart.
 2. Enter a fictional address and Bangladesh mobile number, review the order, then select **Simulate success**. The order shows a demo receipt and a **Confirmed** delivery event. **Simulate cancellation** releases reserved stock and makes the order eligible for a retry.
-3. Sign in as a seller in a second browser profile. In Django admin, select the order and use **Advance selected paid orders one delivery step** to record Packed, Shipped, and Delivered. The buyer sees the dated timeline under **Orders**.
-4. As the buyer, use **Ask seller** on a product or order. As the seller, open **Messages**, select the conversation, and reply. Replies appear in both windows and stay in the conversation history.
+3. Sign in as a seller in a second browser profile. Both ends share one sign-in per browser, so a second tab is not enough. In the admin dashboard, choose **Process orders**, open **Process** on the order's row, and select the highlighted stage. The buyer sees the dated tracker under **Orders**. To move several orders together, select them and use **Move selected paid orders to their next shipping stage**.
+4. As the buyer, use **Ask seller** on a product or order. As the seller, choose **Customer messages** in the admin dashboard, open the conversation, and reply. Replies appear in both windows and stay in the conversation history. The seller can also write first with **Message customer** in an order's **Process** menu.
+
+| Stage | Customer sees | Admin sees |
+|---|---|---|
+| 1. Order Placement | Order Placed / Confirmed | Order Received & Validated |
+| 2. Carrier Handoff | Shipped / Dispatched | Ready for Pickup / Manifested |
+| 3. Final Mile | Out for Delivery | Last-Mile Dispatch |
+| 4. Completion | Delivered | Proof of Delivery (POD) & Settlement |
+
+Both sets of wording live in `apps/orders/stages.py` and `DeliveryState`. Orders marked Packed under the earlier flow return to stage 1, because the parcel had not left the shop. Their packed event stays in the admin history.
 
 ### SSLCOMMERZ sandbox
 
 The local default is `PAYMENT_MODE=simulator`. To use hosted sandbox checkout, set `PAYMENT_MODE=sandbox`, `SSL_STORE_ID`, `SSL_STORE_PASSWORD`, and `SSL_CALLBACK_ORIGIN` in the private `.env`. Use your own test-store credentials and an HTTPS callback origin with no path. Forward that HTTPS origin to the callback-only listener at `http://127.0.0.1:8090`. It accepts only the return and IPN paths. Configure the store's IPN URL as `<SSL_CALLBACK_ORIGIN>/payments/ssl/ipn/` and run `docker compose up -d --wait` to apply the environment changes. Use fictional shipping details and SSLCOMMERZ’s sandbox payment methods. [SSLCOMMERZ integration guide](https://developer.sslcommerz.com/doc/v4/index.html)
 
-The store checks the transaction reference, BDT amount, and risk status with SSLCOMMERZ before marking an order paid. An uncertain result remains pending or under review. Use **Check payment status** on the order page or **Check selected orders with SSLCOMMERZ** in the seller workspace.
+The store checks the transaction reference, BDT amount, and risk status with SSLCOMMERZ before marking an order paid. An uncertain result remains pending or under review. Use **Check payment status** on the order page, or **Check payment with SSLCOMMERZ** in the order's menu in the seller workspace.
 
 ## Admin dashboard
 

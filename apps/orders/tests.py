@@ -3,12 +3,13 @@ from decimal import Decimal
 from io import StringIO
 from threading import Barrier
 from unittest.mock import patch
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import close_old_connections
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from apps.cart.models import Cart, CartItem
@@ -112,7 +113,7 @@ class ShoppingTests(TestCase):
         self.assertEqual(order.delivery_state, DeliveryState.CONFIRMED)
 
         self.seller.refresh_from_db()
-        for expected in (DeliveryState.PACKED, DeliveryState.SHIPPED, DeliveryState.DELIVERED):
+        for expected in (DeliveryState.SHIPPED, DeliveryState.OUT_FOR_DELIVERY, DeliveryState.DELIVERED):
             self.assertTrue(advance_delivery(order, self.seller))
             order.refresh_from_db()
             self.assertEqual(order.delivery_state, expected)
@@ -123,6 +124,63 @@ class ShoppingTests(TestCase):
         self.assertEqual(self.client.get(order.get_absolute_url(), secure=True).status_code, 404)
         self.assertEqual(self.client.post(payment.url, {"outcome": "success"}, secure=True).status_code, 404)
         self.assertNotContains(self.client.get(reverse("orders:history"), secure=True), order.reference)
+
+    def test_seller_processes_an_order_from_its_row_and_each_side_reads_its_own_wording(self):
+        order, payment, _ = self.place()
+        stage_url = reverse("admin:orders_order_stage", args=[order.pk])
+        orders_url = reverse("admin:orders_order_changelist")
+        staff = Client()
+        staff.force_login(self.seller)
+        unpaid = staff.post(stage_url, {"stage": "shipped"}, secure=True, HTTP_ACCEPT="application/json").json()
+        self.assertFalse(unpaid["ok"])
+        self.assertNotIn('name="stage"', unpaid["cells"]["process"])
+        self.client.post(payment.url, {"outcome": "success"}, secure=True)
+
+        self.assertContains(staff.get(orders_url, secure=True), f'formaction="{stage_url}?next=')
+        self.assertEqual(self.client.post(stage_url, {"stage": "shipped"}, secure=True).status_code, 302)
+        self.assertEqual(staff.get(stage_url, secure=True).status_code, 405)
+        order.refresh_from_db()
+        self.assertEqual(order.delivery_state, DeliveryState.CONFIRMED)
+
+        for state, staff_text, customer_text in (
+            ("shipped", "Ready for Pickup / Manifested", "Shipped / Dispatched"),
+            ("out_for_delivery", "Last-Mile Dispatch", "Out for Delivery"),
+            ("delivered", "Proof of Delivery (POD) &amp; Settlement", "Delivered"),
+        ):
+            result = staff.post(stage_url, {"stage": state}, secure=True, HTTP_ACCEPT="application/json").json()
+            self.assertTrue(result["ok"])
+            self.assertIn(f'<span class="order-stage-label">{staff_text}</span>', result["cells"]["stage"])
+            # A second click on the same menu must not skip ahead.
+            repeated = staff.post(stage_url, {"stage": state}, secure=True, HTTP_ACCEPT="application/json").json()
+            self.assertFalse(repeated["ok"])
+            order.refresh_from_db()
+            self.assertEqual(order.delivery_state, state)
+            page = self.client.get(order.get_absolute_url(), secure=True)
+            self.assertContains(page, f"<strong>{customer_text}</strong>", html=True)
+            self.assertNotContains(page, staff_text)
+            self.assertContains(self.client.get(reverse("orders:history"), secure=True), customer_text)
+        self.assertEqual(order.delivery_events.count(), 4)
+        self.assertEqual(order.delivery_events.filter(actor=self.seller).count(), 3)
+        detail = staff.get(reverse("admin:orders_order_change", args=[order.pk]), secure=True)
+        self.assertContains(detail, "Customer sees “Out for Delivery”")
+        self.assertNotContains(detail, "View on site")
+        # Sellers cannot open accounts, so names are plain text for them.
+        self.assertContains(detail, self.customer.username)
+        self.assertNotContains(detail, "/admin/accounts/user/")
+
+    def test_order_menu_without_javascript_returns_to_the_filtered_list(self):
+        order, payment, _ = self.place()
+        self.client.post(payment.url, {"outcome": "success"}, secure=True)
+        staff = Client()
+        staff.force_login(self.seller)
+        stage_url = reverse("admin:orders_order_stage", args=[order.pk])
+        filtered = reverse("admin:orders_order_changelist") + "?stage=confirmed"
+        self.assertEqual(staff.get(filtered, secure=True).context["cl"].result_count, 1)
+        moved = staff.post(f"{stage_url}?{urlencode({'next': filtered})}", {"stage": "shipped"}, secure=True)
+        self.assertRedirects(moved, filtered, fetch_redirect_response=False)
+        self.assertEqual(staff.get(filtered, secure=True).context["cl"].result_count, 0)
+        outside = staff.post(f"{stage_url}?next=https://example.test/", {"stage": "out_for_delivery"}, secure=True)
+        self.assertRedirects(outside, reverse("admin:orders_order_changelist"), fetch_redirect_response=False)
 
     def test_cancel_releases_stock_and_allows_repayment(self):
         order, payment, _ = self.place()
@@ -203,6 +261,29 @@ class SandboxContractTests(TestCase):
         self.variant.refresh_from_db()
         self.assertEqual(self.order.payment_state, PaymentState.REVIEW)
         self.assertEqual((self.variant.on_hand, self.variant.reserved), (12, 2))
+
+    @patch("apps.payments.gateway._request")
+    def test_seller_checks_one_payment_from_the_order_menu(self, provider):
+        get_user_model().objects.create_user("gateway-seller", "seller@example.test")
+        call_command("setup_shop_roles", seller="gateway-seller", stdout=StringIO())
+        staff = Client()
+        staff.force_login(get_user_model().objects.get(username="gateway-seller"))
+        url = reverse("admin:orders_order_payment", args=[self.order.pk])
+        self.assertContains(staff.get(reverse("admin:orders_order_changelist"), secure=True), url)
+        provider.side_effect = GatewayUnavailable
+        unavailable = staff.post(url, secure=True, HTTP_ACCEPT="application/json").json()
+        self.assertFalse(unavailable["ok"])
+        provider.side_effect = [
+            {"APIConnect": "DONE", "element": [
+                {"tran_id": self.attempt.transaction_id, "status": "VALID", "val_id": "fixture"},
+            ]},
+            self.validation(),
+        ]
+        checked = staff.post(url, secure=True, HTTP_ACCEPT="application/json").json()
+        self.assertTrue(checked["ok"])
+        self.assertIn("is-paid", checked["cells"]["payment"])
+        self.assertIn('value="shipped"', checked["cells"]["process"])
+        self.assertNotIn(url, checked["cells"]["process"])
 
     @patch("apps.payments.gateway._request")
     def test_failed_query_releases_stock_and_late_success_requires_review(self, provider):

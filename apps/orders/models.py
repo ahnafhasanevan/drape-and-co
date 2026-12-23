@@ -15,9 +15,10 @@ class PaymentState(models.TextChoices):
 
 class DeliveryState(models.TextChoices):
     PENDING = "pending", "Awaiting payment"
-    CONFIRMED = "confirmed", "Confirmed"
-    PACKED = "packed", "Packed"
-    SHIPPED = "shipped", "Shipped"
+    # These labels are what customers read. Staff wording lives beside them in stages.py.
+    CONFIRMED = "confirmed", "Order Placed / Confirmed"
+    SHIPPED = "shipped", "Shipped / Dispatched"
+    OUT_FOR_DELIVERY = "out_for_delivery", "Out for Delivery"
     DELIVERED = "delivered", "Delivered"
 
 
@@ -35,7 +36,7 @@ class Order(models.Model):
     total = models.DecimalField(max_digits=18, decimal_places=2)
     currency = models.CharField(max_length=3, default="BDT")
     payment_state = models.CharField(max_length=12, choices=PaymentState.choices, default=PaymentState.PENDING)
-    delivery_state = models.CharField(max_length=12, choices=DeliveryState.choices, default=DeliveryState.PENDING)
+    delivery_state = models.CharField(max_length=20, choices=DeliveryState.choices, default=DeliveryState.PENDING)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -81,7 +82,7 @@ class StockHold(models.Model):
 
 class DeliveryEvent(models.Model):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="delivery_events")
-    state = models.CharField(max_length=12, choices=DeliveryState.choices)
+    state = models.CharField(max_length=20, choices=DeliveryState.choices)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

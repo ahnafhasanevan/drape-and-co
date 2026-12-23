@@ -10,13 +10,7 @@ from apps.cart.services import CartError, Quote, QuoteLine, lock_variants, valid
 from apps.catalog.models import Variant
 
 from .models import DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttempt, PaymentState, StockHold
-
-
-NEXT_DELIVERY_STATE = {
-    DeliveryState.CONFIRMED: DeliveryState.PACKED,
-    DeliveryState.PACKED: DeliveryState.SHIPPED,
-    DeliveryState.SHIPPED: DeliveryState.DELIVERED,
-}
+from .stages import next_stage
 
 
 def payment_review_orders(orders):
@@ -124,16 +118,17 @@ def record_payment(attempt, result):
 
 
 @transaction.atomic
-def advance_delivery(order, actor):
+def advance_delivery(order, actor, to=None):
+    """Move a paid order one stage. Passing `to` rejects a stale page or a repeated click."""
     if not actor.is_staff or not actor.has_perm("orders.change_order"):
         raise PermissionDenied
     order = Order.objects.select_for_update().get(pk=order.pk)
-    state = NEXT_DELIVERY_STATE.get(order.delivery_state)
-    if order.payment_state != PaymentState.PAID or state is None:
+    stage = next_stage(order)
+    if stage is None or (to is not None and to != stage.state):
         return False
-    order.delivery_state = state
+    order.delivery_state = stage.state
     order.save(update_fields=["delivery_state"])
-    DeliveryEvent.objects.create(order=order, state=state, actor=actor)
+    DeliveryEvent.objects.create(order=order, state=stage.state, actor=actor)
     return True
 
 

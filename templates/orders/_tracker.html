@@ -1,0 +1,14 @@
+<div class="stage-tracker-frame">
+<ol class="stage-tracker">
+  {% for step in steps %}
+    <li class="is-{{ step.status }}" {% if step.status == 'current' or step.status == 'done' and forloop.last %}aria-current="step"{% endif %}>
+      <span class="stage-marker" aria-hidden="true">{% if step.status == 'done' %}✓{% else %}{{ step.number }}{% endif %}</span>
+      <div>
+        <small>{{ step.stage.title }}</small>
+        <strong>{{ step.stage.customer_label }}</strong>
+        {% if step.time %}<time datetime="{{ step.time|date:'c' }}">{{ step.time|date:"j M Y, H:i" }}</time>{% elif step.status == 'upcoming' %}<span class="stage-upcoming">Upcoming</span>{% endif %}
+      </div>
+    </li>
+  {% endfor %}
+</ol>
+</div>

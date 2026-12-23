@@ -12,8 +12,14 @@
         <h1 id="dashboard-title">Admin dashboard</h1>
       </div>
       <div class="dashboard-actions">
+        {% if access.orders %}
+          <a class="button light" href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=paid">Process orders{% if open_orders %} <span class="dashboard-count">{{ open_orders }}<span class="visually-hidden"> not delivered yet</span></span>{% endif %}</a>
+        {% endif %}
+        {% if access.messages %}
+          <a class="button light" href="{% url 'admin:messaging_conversation_changelist' %}">Customer messages{% if waiting_messages %} <span class="dashboard-count">{{ waiting_messages }}<span class="visually-hidden"> waiting for a reply</span></span>{% endif %}</a>
+        {% endif %}
         {% if perms.catalog.add_product %}
-          <a class="button light" href="{% url 'admin:catalog_product_add' %}">Add product</a>
+          <a class="button dashboard-hero-secondary" href="{% url 'admin:catalog_product_add' %}">Add product</a>
         {% endif %}
         {% if access.inventory %}
           <a class="button dashboard-hero-secondary" href="{% url 'admin:catalog_variant_changelist' %}">Stock and pricing</a>

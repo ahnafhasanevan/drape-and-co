@@ -15,15 +15,17 @@
     const sender = document.createElement("strong");
     const time = document.createElement("time");
     const body = document.createElement("p");
-    item.className = entry.side === "buyer" ? "chat-message chat-buyer" : "chat-message";
+    item.className = entry.own ? "chat-message chat-own" : "chat-message";
     item.dataset.messageId = entry.id;
     meta.className = "message-meta";
-    sender.textContent = entry.side === "buyer" ? "Buyer" : "Shop support";
+    sender.textContent = entry.author;
+    time.dateTime = entry.sent;
     time.textContent = entry.time;
     body.textContent = entry.body;
-    meta.append(sender, time);
+    meta.append(sender, " ", time);
     item.append(meta, body);
     history.append(item);
+    document.querySelector(".admin-chat-empty")?.remove();
     cursor = entry.id;
   }
 

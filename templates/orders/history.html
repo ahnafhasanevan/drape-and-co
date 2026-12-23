@@ -9,6 +9,9 @@
         <li class="commerce-panel list-row">
           <div><h2><a href="{{ order.get_absolute_url }}">Order {{ order.reference }}</a></h2>
             <p>{{ order.created_at|date:"j M Y, H:i" }} · {% if order.payment_state == 'paid' %}{{ order.get_delivery_state_display }}{% else %}{{ order.get_payment_state_display }}{% endif %}</p>
+            {% if order.payment_state == 'paid' %}
+              <span class="stage-bar" role="img" aria-label="Stage {{ order.stage_number }} of {{ order.steps|length }}">{% for step in order.steps %}<i class="is-{{ step.status }}"></i>{% endfor %}</span>
+            {% endif %}
           </div>
           <strong class="money">৳{{ order.total|floatformat:2 }}</strong>
         </li>

@@ -15,6 +15,7 @@ from apps.payments.gateway import GatewayUnavailable, configured, reconcile_atte
 from .forms import ShippingForm
 from .models import Order, PaymentAttempt, PaymentState
 from .services import place_order, retry_order
+from .stages import STAGES, stage_number, stage_steps
 
 
 REVIEW_KEY = "checkout_review"
@@ -121,6 +122,8 @@ def _owned_order(request, reference):
 @require_safe
 def history(request):
     page = Paginator(request.user.orders.all(), 15).get_page(request.GET.get("page"))
+    for order in page:
+        order.steps, order.stage_number = stage_steps(order), stage_number(order)
     return render(request, "orders/history.html", {"page_obj": page})
 
 
@@ -130,10 +133,13 @@ def history(request):
 def detail(request, reference):
     order = _owned_order(request, reference)
     attempt = order.payment_attempts.first()
+    reached = stage_number(order)
     return render(request, "orders/detail.html", {
         "order": order, "attempt": attempt, "payment_enabled": bool(
             configured() and attempt and attempt.mode == settings.PAYMENT_MODE
         ),
+        "steps": stage_steps(order, order.delivery_events.all()),
+        "stage_note": STAGES[reached - 1].customer_note if reached else "",
     })
 
 

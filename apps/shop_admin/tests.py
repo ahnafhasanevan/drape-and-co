@@ -225,3 +225,5 @@ class DashboardTests(TestCase):
             product.refresh_from_db()
             self.assertEqual(product.active, active)
             self.assertEqual(self.client.get(product.get_absolute_url()).status_code, 200 if active else 404)
+            detail = self.client.get(reverse("admin:catalog_product_change", args=[product.pk]))
+            (self.assertContains if active else self.assertNotContains)(detail, "View on site")
