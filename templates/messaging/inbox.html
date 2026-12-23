@@ -3,20 +3,21 @@
 {% block content %}
 <div class="shell interior">
   <header class="page-heading">
-    <h1>{% if staff_inbox %}Shop support inbox{% else %}Messages{% endif %}</h1>
-    {% if not staff_inbox %}
-      <form method="post" action="{% url 'messaging:start' %}">
-        {% csrf_token %}<button class="button secondary" type="submit">Contact shop support</button>
-      </form>
-    {% endif %}
+    <h1>Messages</h1>
+    <form method="post" action="{% url 'messaging:start' %}">
+      {% csrf_token %}<button class="button secondary" type="submit">Contact shop support</button>
+    </form>
   </header>
+  {% if serves_inbox %}
+    <p class="notice staff-inbox-note">These are your own questions as a shopper. <a href="{% url 'admin:messaging_conversation_changelist' %}">Answer customers in the admin panel</a></p>
+  {% endif %}
   {% if page_obj.object_list %}
     <ul class="commerce-list">
       {% for thread in page_obj %}
         <li class="commerce-panel list-row">
-          <div>
-            <h2><a href="{{ thread.get_absolute_url }}">{{ thread.subject }}</a></h2>
-            {% if staff_inbox %}<p>{{ thread.customer.username }}</p>{% endif %}
+          <div class="thread-summary">
+            <h2><a href="{{ thread.get_absolute_url }}">{{ thread.subject }}</a>{% if thread.unread %} <span class="message-count">New</span>{% endif %}</h2>
+            <p>{% if thread.latest_from_shop %}<strong>Shop support:</strong>{% else %}You:{% endif %} {{ thread.latest_body|truncatechars:110 }}</p>
           </div>
           <time datetime="{{ thread.updated_at|date:'c' }}">{{ thread.updated_at|date:"j M Y, H:i" }}</time>
         </li>

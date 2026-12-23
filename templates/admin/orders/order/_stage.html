@@ -1,0 +1,4 @@
+<span class="order-stage" data-order-cell="stage">
+  <span class="order-stage-label">{{ label }}</span>
+  <span class="order-stage-bar" role="img" aria-label="Stage {{ reached }} of {{ steps|length }}">{% for step in steps %}<i class="is-{{ step.status }}"></i>{% endfor %}</span>
+</span>

@@ -5,41 +5,47 @@
   <header class="page-heading">
     <a class="text-link" href="{% url 'orders:history' %}">All orders</a>
     <h1>Order {{ order.reference }}</h1>
-    <p>{{ order.created_at|date:"j M Y, H:i" }} · {{ order.get_payment_state_display }}{% if attempt %} · {{ attempt.get_mode_display }}{% endif %}</p>
+    <p>{{ order.created_at|date:"j M Y, H:i" }} · {{ order.payment_label }}{% if attempt %} · {{ attempt.get_mode_display }}{% endif %}</p>
   </header>
   <div class="commerce-columns">
     <div class="commerce-list">
       <section class="commerce-panel">
         <h2>Delivery tracking</h2>
         {% if order.payment_state == 'paid' %}
-          <ol class="delivery-timeline">
-            {% for event in order.delivery_events.all %}
-              <li><strong>{{ event.get_state_display }}</strong><time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"j M Y, H:i" }}</time></li>
-            {% endfor %}
-          </ol>
+          {% if stage_note %}<p>{{ stage_note }}</p>{% endif %}
+          {% include "orders/_tracker.html" %}
         {% elif order.payment_state == 'failed' %}
           <p>Payment was unsuccessful and the items were released. You can retry while the items are available.</p>
+        {% elif order.payment_state == 'expired' %}
+          <p>This order wasn’t paid in time, so its items went back on sale. You can retry while the items are available.</p>
         {% elif order.payment_state == 'review' %}
-          <p>Shop support is reviewing this payment. Contact the seller for help.</p>
+          <p>Shop support is reviewing this payment. They will confirm the order or refund you. Contact the seller for help.</p>
+        {% elif order.payment_state == 'refunded' %}
+          <p>{% if order.delivery_state != 'delivered' %}This order was cancelled{% if refunds_done %} and refunded{% endif %}.{% elif refunds_done %}This order was refunded.{% else %}This order is closed.{% endif %}</p>
+        {% elif attempt and not attempt.seconds_left %}
+          <p>The time to pay has ended.{% if attempt.mode == 'sandbox' %} If you already paid, check the payment status.{% endif %}</p>
         {% else %}
           <p>Awaiting payment confirmation.</p>
+          {% include "orders/_pay_by.html" with attempt=attempt only %}
         {% endif %}
+        {% include "orders/_refunds.html" with refunds=refunds only %}
+        <p class="update-note">We email updates about this order to {{ user.email }}.</p>
         <div class="commerce-actions">
           {% if payment_enabled %}
-            {% if order.payment_state == 'failed' %}
+            {% if order.payment_state == 'failed' or order.payment_state == 'expired' or order.open_attempt.release_due %}
               <form method="post" action="{% url 'orders:retry' order.pk %}">{% csrf_token %}<button class="button" type="submit">Retry payment</button></form>
-            {% elif order.payment_state == 'pending' and attempt.state == 'pending' %}
+            {% elif order.payment_state == 'pending' and attempt.state == 'pending' and attempt.seconds_left %}
               {% if attempt.mode == 'simulator' or attempt.gateway_url or not attempt.started_at %}
                 <form method="post" action="{% url 'orders:payment' order.pk %}">{% csrf_token %}<button class="button" type="submit">Continue to payment</button></form>
               {% endif %}
             {% endif %}
-            {% if attempt.mode == 'sandbox' and order.payment_state != 'paid' %}
+            {% if attempt.mode == 'sandbox' and order.payment_state != 'paid' and order.payment_state != 'refunded' %}
               <form method="post" action="{% url 'orders:reconcile' order.pk %}">{% csrf_token %}<button class="button secondary" type="submit">Check payment status</button></form>
             {% endif %}
           {% endif %}
           <form method="post" action="{% url 'messaging:start' %}">
             {% csrf_token %}<input type="hidden" name="order" value="{{ order.pk }}">
-            <button class="button secondary" type="submit">Ask seller about this order</button>
+            <button class="button{% if not new_reply %} secondary{% endif %}" type="submit">{% if new_reply %}Read the seller’s new message{% else %}Ask seller about this order{% endif %}</button>
           </form>
         </div>
       </section>

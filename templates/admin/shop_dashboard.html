@@ -12,8 +12,14 @@
         <h1 id="dashboard-title">Admin dashboard</h1>
       </div>
       <div class="dashboard-actions">
+        {% if access.orders %}
+          <a class="button light" href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=paid">Process orders{% if open_orders %} <span class="dashboard-count">{{ open_orders }}<span class="visually-hidden"> not delivered yet</span></span>{% endif %}</a>
+        {% endif %}
+        {% if access.messages %}
+          <a class="button light" href="{% url 'admin:messaging_conversation_changelist' %}">Customer messages{% if waiting_messages %} <span class="dashboard-count">{{ waiting_messages }}<span class="visually-hidden"> waiting for a reply</span></span>{% endif %}</a>
+        {% endif %}
         {% if perms.catalog.add_product %}
-          <a class="button light" href="{% url 'admin:catalog_product_add' %}">Add product</a>
+          <a class="button dashboard-hero-secondary" href="{% url 'admin:catalog_product_add' %}">Add product</a>
         {% endif %}
         {% if access.inventory %}
           <a class="button dashboard-hero-secondary" href="{% url 'admin:catalog_variant_changelist' %}">Stock and pricing</a>
@@ -43,9 +49,9 @@
           <div><dt>Available stock</dt><dd>{{ stock.available }}</dd><dd class="dashboard-kpi-meta">{{ stock.on_hand }} on hand · {{ stock.reserved }} reserved</dd></div>
         {% endif %}
         {% if sales %}
-          <div><dt>{% if filters.source == "demo" %}Sales this month{% else %}Gross paid this month{% endif %}</dt>
+          <div><dt>{% if filters.source == "recorded" %}Gross paid this month{% else %}Sales this month{% endif %}</dt>
             <dd>৳{{ sales.month.gross|floatformat:"2g" }}</dd>
-            <dd class="dashboard-kpi-meta">{{ sales.month.orders }} orders · {{ sales.month.units }} units{% if filters.source == "demo" %} · Sample history{% endif %}</dd></div>
+            <dd class="dashboard-kpi-meta">{{ sales.month.orders }} orders · {{ sales.month.units }} units{% if filters.source == "demo" %} · Sample history{% elif filters.source == "combined" %} · Includes samples{% endif %}</dd></div>
         {% endif %}
         {% if payments %}
           <div><dt>Payments needing review</dt><dd>{{ payments.review }}</dd>
@@ -74,10 +80,12 @@
           <div><dt>Confirmed</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=paid">{{ payments.confirmed }}</a></dd></div>
           <div><dt>Awaiting payment</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=pending">{{ payments.pending }}</a></dd></div>
           <div><dt>Unsuccessful</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=failed">{{ payments.failed }}</a></dd></div>
+          <div><dt>Not paid in time</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=expired">{{ payments.expired }}</a></dd></div>
           <div><dt>Flagged for review</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?needs_review=yes">{{ payments.review }}</a></dd></div>
+          <div><dt>Refunded</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=refunded">{{ payments.refunded }}</a></dd></div>
         </dl>
         <p class="dashboard-note">
-          Open an order to see its payment attempts.
+          {% if perms.orders.settle_payment %}Accept or refund a flagged payment from its order's menu.{% else %}Open an order to see its payment attempts.{% endif %}
           {% if perms.orders.change_order %}Use the SSLCOMMERZ check in Orders to reconcile selected sandbox payments.{% endif %}
         </p>
       </section>

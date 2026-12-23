@@ -1,0 +1,36 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}{{ media.css }}{% endblock %}
+{% block bodyclass %}{{ block.super }} app-messaging model-conversation{% endblock %}
+{% block breadcrumbs %}
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">Home</a> &rsaquo;
+    <a href="{% url 'admin:messaging_conversation_changelist' %}">Customer messages</a> &rsaquo; {{ conversation.subject }}
+  </div>
+{% endblock %}
+{% block content %}
+<div id="content-main" class="admin-chat">
+  <p class="admin-chat-context">
+    From <strong>{{ conversation.customer.username }}</strong>
+    {% if topic_link %}· <a href="{{ topic_link }}">Open {{ conversation.subject }}</a>{% endif %}
+  </p>
+  {% if before or older %}
+    <p class="admin-chat-pages">
+      {% if before %}<a href="{% url 'admin:messaging_conversation_change' conversation.pk %}">Latest messages</a>{% endif %}
+      {% if older %}<a href="?before={{ older }}">Older messages</a>{% endif %}
+    </p>
+  {% endif %}
+  {% include "messaging/_history.html" %}
+  {% if not entries %}<p class="admin-chat-empty">No messages yet. Write to {{ conversation.customer.username }} below.</p>{% endif %}
+  {% if not before %}
+    <form id="chat-form" class="admin-chat-form" method="post" action="{% url 'admin:messaging_conversation_change' conversation.pk %}"
+          data-updates="{% url 'admin:messaging_conversation_updates' conversation.pk %}" data-socket="/ws/messages/{{ conversation.pk }}/">
+      {% csrf_token %}{{ form.client_id }}{{ form.non_field_errors }}
+      <label for="{{ form.body.id_for_label }}">Reply as Drape &amp; Co.</label>
+      {{ form.body.errors }}{{ form.body }}
+      <div class="admin-chat-actions"><button class="button" type="submit">Send reply</button><span id="chat-status" role="status"></span></div>
+    </form>
+  {% endif %}
+</div>
+{% if not before %}<script defer src="{% static 'js/chat.js' %}"></script>{% endif %}
+{% endblock %}

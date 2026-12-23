@@ -15,15 +15,17 @@
     const sender = document.createElement("strong");
     const time = document.createElement("time");
     const body = document.createElement("p");
-    item.className = entry.side === "buyer" ? "chat-message chat-buyer" : "chat-message";
+    item.className = entry.own ? "chat-message chat-own" : "chat-message";
     item.dataset.messageId = entry.id;
     meta.className = "message-meta";
-    sender.textContent = entry.side === "buyer" ? "Buyer" : "Shop support";
+    sender.textContent = entry.author;
+    time.dateTime = entry.sent;
     time.textContent = entry.time;
     body.textContent = entry.body;
-    meta.append(sender, time);
+    meta.append(sender, " ", time);
     item.append(meta, body);
     history.append(item);
+    document.querySelector(".admin-chat-empty")?.remove();
     cursor = entry.id;
   }
 
@@ -36,7 +38,7 @@
     try {
       do {
         refreshRequested = false;
-        const response = await fetch(form.dataset.updates + "?after=" + cursor, {
+        const response = await fetch(`${form.dataset.updates}?after=${cursor}${document.hidden ? "" : "&seen=1"}`, {
           headers: {Accept: "application/json"},
           cache: "no-store",
         });
@@ -44,6 +46,7 @@
         const data = await response.json();
         const nearBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 80;
         data.entries.forEach(append);
+        if (data.entries.length) document.dispatchEvent(new Event("messages-read"));
         if (nearBottom) history.scrollTop = history.scrollHeight;
         refreshRequested ||= data.more;
       } while (refreshRequested);
@@ -99,6 +102,7 @@
     }
   });
 
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
   history.scrollTop = history.scrollHeight;
   connect();
   window.setInterval(sync, 8000);

@@ -1,7 +1,7 @@
 <section id="sales" class="dashboard-panel dashboard-sales" aria-labelledby="dashboard-sales-title">
   <div class="dashboard-panel-head">
     <div><h2 id="dashboard-sales-title">Sales activity</h2>
-      <p>{% if filters.source == "demo" %}Fictional sales history{% else %}Paid orders by confirmation date{% endif %}</p></div>
+      <p>{% if filters.source == "demo" %}Fictional sales history{% elif filters.source == "combined" %}Paid orders and {{ samples.count|floatformat:"g" }} fictional sample purchases, {{ samples.first|date:"j M" }} to {{ samples.last|date:"j M Y" }}{% else %}Paid orders by confirmation date{% endif %}</p></div>
   </div>
   <form method="get" action="{% url 'admin:index' %}#sales" class="dashboard-filters" data-dashboard-form>
     {% if access.inventory %}

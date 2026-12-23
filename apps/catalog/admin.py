@@ -14,6 +14,10 @@ class StableSlugAdmin(admin.ModelAdmin):
     def get_prepopulated_fields(self, request, obj=None):
         return {} if obj else {"slug": (self.slug_source,)}
 
+    def get_view_on_site_url(self, obj=None):
+        # Archived products and hidden collections have no storefront page to open.
+        return super().get_view_on_site_url(obj) if getattr(obj, "active", True) else None
+
 
 @admin.register(Category)
 class CategoryAdmin(StableSlugAdmin):

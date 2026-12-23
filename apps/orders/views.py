@@ -1,3 +1,4 @@
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from django.conf import settings
@@ -10,11 +11,14 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_safe
 
 from apps.cart.services import CartError, current_cart, quote_cart
+from apps.messaging.services import own_conversations, unread_by_customer
 from apps.payments.gateway import GatewayUnavailable, configured, reconcile_attempt, start_sandbox
+from apps.payments.release import release_overdue
 
 from .forms import ShippingForm
-from .models import Order, PaymentAttempt, PaymentState
+from .models import Order, PaymentAttempt, PaymentState, Refund
 from .services import place_order, retry_order
+from .stages import STAGES, stage_number, stage_steps
 
 
 REVIEW_KEY = "checkout_review"
@@ -60,7 +64,16 @@ def review(request):
     request.session[REVIEW_KEY] = draft
     return render(request, "orders/review.html", {
         "quote": quote, "draft": draft, "payment_mode": settings.PAYMENT_MODE,
+        "hold_minutes": settings.UNPAID_ORDER_WINDOW // timedelta(minutes=1),
     })
+
+
+def _release_if_due(attempt):
+    """Settle a late visit now, so the customer need not wait for the worker's next check."""
+    try:
+        release_overdue(attempt)
+    except GatewayUnavailable:
+        pass  # The order page offers a payment check.
 
 
 def _payment_response(order):
@@ -68,6 +81,9 @@ def _payment_response(order):
     if not attempt or attempt.state != PaymentState.PENDING or order.payment_state != PaymentState.PENDING:
         return redirect(order)
     if attempt.mode != settings.PAYMENT_MODE or not configured():
+        return redirect(order)
+    if not attempt.seconds_left:
+        _release_if_due(attempt)
         return redirect(order)
     if attempt.mode == PaymentAttempt.Mode.SIMULATOR:
         return redirect("payments:simulate", attempt_id=attempt.pk)
@@ -120,7 +136,9 @@ def _owned_order(request, reference):
 @never_cache
 @require_safe
 def history(request):
-    page = Paginator(request.user.orders.all(), 15).get_page(request.GET.get("page"))
+    page = Paginator(request.user.orders.prefetch_related("payment_attempts__refund"), 15).get_page(request.GET.get("page"))
+    for order in page:
+        order.steps, order.stage_number = stage_steps(order), stage_number(order)
     return render(request, "orders/history.html", {"page_obj": page})
 
 
@@ -130,10 +148,18 @@ def history(request):
 def detail(request, reference):
     order = _owned_order(request, reference)
     attempt = order.payment_attempts.first()
+    reached = stage_number(order)
+    refunds = list(Refund.objects.filter(attempt__order=order).select_related("attempt"))
     return render(request, "orders/detail.html", {
         "order": order, "attempt": attempt, "payment_enabled": bool(
             configured() and attempt and attempt.mode == settings.PAYMENT_MODE
         ),
+        "steps": stage_steps(order, order.delivery_events.all()),
+        "new_reply": unread_by_customer(
+            own_conversations(request.user).filter(topic_key=f"order:{order.pk.hex}"),
+        ).exists(),
+        "refunds": refunds, "refunds_done": all(refund.state == Refund.State.DONE for refund in refunds),
+        "stage_note": STAGES[reached - 1].customer_note if reached else "",
     })
 
 
@@ -152,6 +178,8 @@ def retry(request, reference):
     if not configured():
         messages.error(request, "Payment is temporarily unavailable.")
         return redirect(order)
+    if order.open_attempt:
+        _release_if_due(order.open_attempt)
     try:
         retry_order(order, settings.PAYMENT_MODE)
     except CartError as error:

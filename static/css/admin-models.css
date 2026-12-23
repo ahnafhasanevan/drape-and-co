@@ -27,3 +27,6 @@ html[data-theme="dark"] { --link-fg: #bce9d9; --link-hover-color: #f5caa2; }
   html[data-theme="auto"] { --body-bg: #fffdf8; --link-fg: #215e50; --link-hover-color: #91492d; --selected-bg: #eaf0e8; }
 }
 #site-name a span { margin-left: .4em; font-size: .57em; letter-spacing: .04em; }
+
+.message-count { display: inline-block; min-width: 1.1rem; margin-left: .35rem; padding: 0 .35rem; border-radius: 1rem; background: #f3c98b; color: #3d2503; font-weight: 700; text-align: center; }
+.message-count[hidden] { display: none; }

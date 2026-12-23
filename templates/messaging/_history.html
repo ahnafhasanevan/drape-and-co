@@ -1,0 +1,8 @@
+<ol class="chat-history" id="chat-history" aria-label="Conversation history" aria-live="polite">
+  {% for entry in entries %}
+    <li class="chat-message{% if entry.own %} chat-own{% endif %}" data-message-id="{{ entry.id }}">
+      <div class="message-meta"><strong>{{ entry.author }}</strong> <time datetime="{{ entry.sent }}">{{ entry.time }}</time></div>
+      <p>{{ entry.body }}</p>
+    </li>
+  {% endfor %}
+</ol>

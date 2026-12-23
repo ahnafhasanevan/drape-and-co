@@ -10,7 +10,8 @@ def setup_seller_group():
         for action in ("view", "add", "change")
     ]
     order_permissions = (
-        "view_order", "change_order", "view_orderline", "view_deliveryevent", "view_paymentattempt",
+        "view_order", "change_order", "settle_payment", "view_orderline", "view_deliveryevent",
+        "view_paymentattempt", "view_orderemail", "view_samplepurchase", "view_samplepurchaseline",
     )
     permissions = list(Permission.objects.filter(
         Q(content_type__app_label="catalog", codename__in=codenames)

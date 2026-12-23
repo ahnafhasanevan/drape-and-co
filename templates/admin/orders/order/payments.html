@@ -1,0 +1,80 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}{{ media.css }}{% endblock %}
+{% block bodyclass %}{{ block.super }} app-orders model-order{% endblock %}
+{% block breadcrumbs %}
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">Home</a> &rsaquo;
+    <a href="{% url 'admin:orders_order_changelist' %}">Orders</a> &rsaquo;
+    <a href="{% url 'admin:orders_order_change' order.pk %}">{{ order }}</a> &rsaquo; Payments
+  </div>
+{% endblock %}
+{% block content %}
+<div id="content-main" class="settlement">
+  <dl class="settlement-facts">
+    <div><dt>Customer</dt><dd>{{ order.customer.username }}</dd></div>
+    <div><dt>Order total</dt><dd>৳{{ order.total|floatformat:2 }}</dd></div>
+    <div><dt>Payment</dt><dd>{{ order.payment_label }}</dd></div>
+    <div><dt>Shipping stage</dt><dd>{{ stage_label }}</dd></div>
+  </dl>
+  {% for card in cards %}
+    {% with attempt=card.attempt %}
+    <section class="settlement-card" aria-label="Payment {{ attempt.transaction_id }}">
+      <header>
+        <span class="order-payment is-{{ attempt.state }}">{% if card.refund and card.refund.state != 'done' %}Refund pending{% else %}{{ attempt.get_state_display }}{% endif %}</span>
+        <strong>{% if attempt.paid_amount is not None %}৳{{ attempt.paid_amount|floatformat:2 }} received{% elif attempt.state == 'review' or attempt.state == 'paid' %}Amount not recorded{% else %}No payment received{% endif %}</strong>
+        <small>{{ attempt.get_mode_display }} · Started {{ attempt.created_at|date:"j M Y, H:i" }}</small>
+      </header>
+      {% if attempt.review_note %}<p class="settlement-note"><b>{% if attempt.state == 'failed' %}What went wrong:{% else %}Why it was flagged:{% endif %}</b> {{ attempt.review_note }}</p>{% endif %}
+      {% if attempt.gateway_reference or attempt.mode == 'sandbox' and attempt.started_at %}
+        <p class="settlement-reference">Find it in SSLCOMMERZ: transaction <code>{{ attempt.transaction_id }}</code>{% if attempt.gateway_reference %}, bank reference <code>{{ attempt.gateway_reference }}</code>{% endif %}</p>
+      {% endif %}
+      {% if card.refund %}
+        <p><strong>{{ card.refund.get_state_display }}:</strong> ৳{{ card.refund.amount|floatformat:2 }}, {{ card.refund.created_at|date:"j M Y, H:i" }}{% if card.refund.actor %} by {{ card.refund.actor.username }}{% endif %}{% if card.refund.reference %}, reference <code>{{ card.refund.reference }}</code>{% endif %}.
+          Reason: {{ card.refund.reason }}{% if card.refund.restocked %} · Items back on sale{% endif %}</p>
+      {% endif %}
+      {% if card.refund.state == 'failed' %}
+        <p class="settlement-blocked">{{ card.refund.note }} The customer has not been told that the money is back.</p>
+        {% if can_settle %}
+          <form method="post">
+            {% csrf_token %}<input type="hidden" name="attempt" value="{{ attempt.pk }}">
+            <button class="button" type="submit" name="decision" value="resend">Try the refund again</button>
+          </form>
+          <form method="post">
+            {% csrf_token %}<input type="hidden" name="attempt" value="{{ attempt.pk }}">
+            <label for="reference-{{ attempt.pk }}">Or refund it in the merchant panel and enter the reference:</label>
+            <input id="reference-{{ attempt.pk }}" type="text" name="reference" maxlength="80" required>
+            <button class="button" type="submit" name="decision" value="reference">Save reference</button>
+          </form>
+        {% endif %}
+      {% endif %}
+      {% if card.form %}
+        {% if attempt.state == 'review' %}
+          {% if card.problem %}
+            <p class="settlement-blocked">{{ card.problem }}</p>
+          {% else %}
+            <form method="post">
+              {% csrf_token %}<input type="hidden" name="attempt" value="{{ attempt.pk }}">
+              <button class="button settlement-accept" type="submit" name="decision" value="accept">Accept payment and confirm order</button>
+              <small>{% if stock_held %}The items are still held for this customer.{% else %}The items are taken from the available stock.{% endif %}</small>
+            </form>
+          {% endif %}
+        {% endif %}
+        <details class="settlement-refund" {% if card.form.errors %}open{% endif %}>
+          <summary>{% if attempt.state == 'paid' %}Cancel this order and refund{% else %}Refund this payment{% endif %}</summary>
+          <form method="post">
+            {% csrf_token %}<input type="hidden" name="attempt" value="{{ attempt.pk }}">
+            {% if attempt.mode == 'sandbox' %}
+              <p>This asks SSLCOMMERZ to return the money to the customer.</p>
+            {% else %}
+              <p>This is a simulated payment, so no money moves.</p>
+            {% endif %}
+            {{ card.form.as_p }}
+            <button class="button settlement-danger" type="submit" name="decision" value="refund">{% if attempt.state == 'paid' %}Cancel order and refund{% else %}Refund payment{% endif %}</button>
+          </form>
+        </details>
+      {% endif %}
+    </section>
+    {% endwith %}
+  {% endfor %}
+</div>
+{% endblock %}

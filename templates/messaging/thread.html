@@ -9,15 +9,7 @@
   </header>
   {% if before %}<a class="text-link" href="{{ conversation.get_absolute_url }}">Latest messages</a>{% endif %}
   {% if older %}<a class="text-link" href="?before={{ older }}">Older messages</a>{% endif %}
-  <ol class="chat-history" id="chat-history" aria-label="Conversation history" aria-live="polite">
-    {% for entry in entries %}
-      <li class="chat-message {% if entry.sender_id == conversation.customer_id %}chat-buyer{% endif %}" data-message-id="{{ entry.pk }}">
-        <div class="message-meta"><strong>{% if entry.sender_id == conversation.customer_id %}Buyer{% else %}Shop support{% endif %}</strong>
-          <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"d M Y, H:i" }}</time></div>
-        <p>{{ entry.body }}</p>
-      </li>
-    {% endfor %}
-  </ol>
+  {% include "messaging/_history.html" %}
   {% if not before %}
     <form class="commerce-panel account-form" id="chat-form" method="post" action="{% url 'messaging:send' conversation.pk %}"
           data-updates="{% url 'messaging:updates' conversation.pk %}" data-socket="/ws/messages/{{ conversation.pk }}/">

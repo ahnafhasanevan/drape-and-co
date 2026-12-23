@@ -79,9 +79,14 @@ def simulate(request, attempt_id):
     if attempt.state != PaymentState.PENDING:
         return redirect(attempt.order)
     if request.method == "POST":
-        if request.POST.get("outcome") not in {"success", "cancel"}:
+        result = {
+            "success": PaymentState.PAID, "cancel": PaymentState.FAILED, "review": PaymentState.REVIEW,
+        }.get(request.POST.get("outcome"))
+        if result is None:
             return HttpResponse("Choose a simulated result.", status=400)
-        result = PaymentState.PAID if request.POST["outcome"] == "success" else PaymentState.FAILED
-        record_payment(attempt, result)
+        paid = {} if result == PaymentState.FAILED else {"paid_amount": attempt.order.total}
+        if result == PaymentState.REVIEW:
+            paid["review_note"] = "Simulated risk flag."
+        record_payment(attempt, result, paid)
         return redirect(attempt.order)
-    return render(request, "orders/simulate.html", {"order": attempt.order})
+    return render(request, "orders/simulate.html", {"order": attempt.order, "attempt": attempt})

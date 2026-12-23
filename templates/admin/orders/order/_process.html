@@ -1,0 +1,44 @@
+<details class="order-menu" data-order-menu data-order-cell="process">
+  <summary class="order-menu-trigger" aria-label="{% if next_stage and can_change %}Process{% elif to_settle and can_settle %}Settle{% else %}Options for{% endif %} {{ order }}">{% if next_stage and can_change %}Process{% elif to_settle and can_settle %}Settle{% else %}Options{% endif %}</summary>
+  <div class="order-menu-panel">
+    <p class="order-menu-title">{{ order }}</p>
+    {% if to_settle and can_settle %}
+      <a class="order-menu-settle" href="{% url 'admin:orders_order_settlement' order.pk %}">{% if order.unsent_refund %}<strong>Finish the refund</strong>
+        <small>SSLCOMMERZ has not accepted it</small>{% else %}<strong>{% if order.payment_state == 'review' %}Settle this payment{% else %}Settle the extra payment{% endif %}</strong>
+        <small>Accept it or refund it</small>{% endif %}</a>
+    {% endif %}
+    {% if order.payment_state != 'refunded' %}
+    <ol class="order-menu-steps">
+      {% for step in steps %}
+        <li class="is-{{ step.status }}{% if step.is_next %} is-next{% endif %}">
+          {% if step.is_next and can_change %}
+            <button type="submit" name="stage" value="{{ step.stage.state }}" data-order-task
+                    formaction="{% url 'admin:orders_order_stage' order.pk %}?next={{ next_url|urlencode:'' }}">
+              <strong>{{ step.stage.staff_label }}</strong>
+              <small>Move here now. Customer sees “{{ step.stage.customer_label }}” and gets an email</small>
+            </button>
+          {% else %}
+            <span class="order-menu-step"><strong>{{ step.stage.staff_label }}</strong>
+              <small>{% if step.status == 'done' %}Done{% elif step.status == 'current' %}Current stage{% else %}Upcoming{% endif %}</small></span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+    {% if order.payment_state == 'expired' %}<p class="order-menu-note">The customer did not pay in time, so the stock is back on sale. They can still retry.</p>
+    {% elif order.payment_state == 'refunded' %}<p class="order-menu-note">{{ order.payment_label }}. Nothing more to ship.</p>
+    {% elif order.payment_state == 'review' %}<p class="order-menu-note">Shipping starts once this payment is accepted.</p>
+    {% elif order.payment_state != 'paid' %}<p class="order-menu-note">Shipping starts once the payment is confirmed.</p>{% endif %}
+    <div class="order-menu-links">
+      {% if can_check_payment %}
+        <button type="submit" data-order-task formaction="{% url 'admin:orders_order_payment' order.pk %}?next={{ next_url|urlencode:'' }}">Check payment with SSLCOMMERZ</button>
+      {% endif %}
+      {% if can_message %}
+        <button type="submit" formaction="{% url 'admin:messaging_conversation_order' order.pk %}">Message customer</button>
+      {% endif %}
+      {% if order.payment_state == 'paid' and can_settle %}<a href="{% url 'admin:orders_order_settlement' order.pk %}">Cancel and refund</a>
+      {% elif order.payment_state == 'refunded' and can_settle %}<a href="{% url 'admin:orders_order_settlement' order.pk %}">View refund</a>{% endif %}
+      {% if not on_order_page %}<a href="{% url 'admin:orders_order_change' order.pk %}">View order details</a>{% endif %}
+    </div>
+  </div>
+</details>
