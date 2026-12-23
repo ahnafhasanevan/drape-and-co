@@ -1,15 +1,18 @@
 from base64 import b32encode
+from math import ceil
 from uuid import uuid4
 
 from django.conf import settings
 from django.db import models
 from django.urls import reverse
+from django.utils import timezone
 
 
 class PaymentState(models.TextChoices):
     PENDING = "pending", "Awaiting payment"
     PAID = "paid", "Paid"
     FAILED = "failed", "Payment unsuccessful"
+    EXPIRED = "expired", "Not paid in time"
     REVIEW = "review", "Payment under review"
 
 
@@ -46,6 +49,14 @@ class Order(models.Model):
     @property
     def reference(self):
         return str(self.pk).split("-")[0].upper()
+
+    @property
+    def open_attempt(self):
+        """The payment this order is waiting for. Its stock is held until the attempt ends."""
+        attempt = self.payment_attempts.first()
+        if self.payment_state == PaymentState.PENDING and attempt and attempt.state == PaymentState.PENDING:
+            return attempt
+        return None
 
     def __str__(self):
         return f"Order {self.reference}"
@@ -107,6 +118,23 @@ class PaymentAttempt(models.Model):
     class Meta:
         ordering = ["-created_at", "-pk"]
         indexes = [models.Index(fields=["state", "created_at"])]
+
+    @property
+    def pay_by(self):
+        return self.created_at + settings.UNPAID_ORDER_WINDOW
+
+    @property
+    def seconds_left(self):
+        return max(0, ceil((self.pay_by - timezone.now()).total_seconds()))
+
+    @property
+    def held_until(self):
+        opened_at_gateway = self.mode == self.Mode.SANDBOX and self.started_at
+        return self.pay_by + settings.GATEWAY_GRACE if opened_at_gateway else self.pay_by
+
+    @property
+    def release_due(self):
+        return self.state == PaymentState.PENDING and self.held_until <= timezone.now()
 
     @property
     def transaction_id(self):

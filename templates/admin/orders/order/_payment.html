@@ -1,1 +1,8 @@
-<span class="order-payment is-{{ order.payment_state }}" data-order-cell="payment">{{ order.get_payment_state_display }}</span>
+<span class="order-payment-cell" data-order-cell="payment">
+  <span class="order-payment is-{{ order.payment_state }}">{{ order.get_payment_state_display }}</span>
+  {% with attempt=order.open_attempt %}
+    {% if attempt.release_due %}<small class="is-late">Stock hold ended {{ attempt.held_until|date:"j M, H:i" }}</small>
+    {% elif attempt %}<small>Stock held until {{ attempt.held_until|date:"j M, H:i" }}</small>
+    {% elif order.payment_state == 'expired' %}<small>Stock back on sale</small>{% endif %}
+  {% endwith %}
+</span>

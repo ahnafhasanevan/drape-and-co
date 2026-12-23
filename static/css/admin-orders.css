@@ -2,7 +2,11 @@
 .order-payment { display: inline-block; padding: .15rem .55rem; border-radius: 1rem; background: var(--darkened-bg); white-space: nowrap; }
 .order-payment.is-paid { background: #dcebe2; color: #1d4d3a; }
 .order-payment.is-failed { background: #f6dfda; color: #82291f; }
+.order-payment.is-expired { background: #e6e3dc; color: #4a4740; }
 .order-payment.is-review { background: #f8e8c8; color: #6b4709; }
+.order-payment-cell { display: grid; justify-items: start; gap: .3rem; }
+.order-payment-cell small { color: var(--body-quiet-color); font-size: .75rem; white-space: nowrap; }
+.order-payment-cell .is-late { color: var(--error-fg); font-weight: 600; }
 .order-stage { display: grid; gap: .35rem; min-width: 11rem; }
 .order-stage-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; max-width: 11rem; }
 .order-stage-bar i { height: 5px; border-radius: 3px; background: var(--border-color); }

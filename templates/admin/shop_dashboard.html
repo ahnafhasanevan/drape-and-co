@@ -80,6 +80,7 @@
           <div><dt>Confirmed</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=paid">{{ payments.confirmed }}</a></dd></div>
           <div><dt>Awaiting payment</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=pending">{{ payments.pending }}</a></dd></div>
           <div><dt>Unsuccessful</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=failed">{{ payments.failed }}</a></dd></div>
+          <div><dt>Not paid in time</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=expired">{{ payments.expired }}</a></dd></div>
           <div><dt>Flagged for review</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?needs_review=yes">{{ payments.review }}</a></dd></div>
         </dl>
         <p class="dashboard-note">

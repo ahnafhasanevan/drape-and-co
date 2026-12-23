@@ -1,3 +1,4 @@
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from django.conf import settings
@@ -11,6 +12,7 @@ from django.views.decorators.http import require_POST, require_safe
 
 from apps.cart.services import CartError, current_cart, quote_cart
 from apps.payments.gateway import GatewayUnavailable, configured, reconcile_attempt, start_sandbox
+from apps.payments.release import release_overdue
 
 from .forms import ShippingForm
 from .models import Order, PaymentAttempt, PaymentState
@@ -61,7 +63,16 @@ def review(request):
     request.session[REVIEW_KEY] = draft
     return render(request, "orders/review.html", {
         "quote": quote, "draft": draft, "payment_mode": settings.PAYMENT_MODE,
+        "hold_minutes": settings.UNPAID_ORDER_WINDOW // timedelta(minutes=1),
     })
+
+
+def _release_if_due(attempt):
+    """Settle a late visit now, so the customer need not wait for the worker's next check."""
+    try:
+        release_overdue(attempt)
+    except GatewayUnavailable:
+        pass  # The order page offers a payment check.
 
 
 def _payment_response(order):
@@ -69,6 +80,9 @@ def _payment_response(order):
     if not attempt or attempt.state != PaymentState.PENDING or order.payment_state != PaymentState.PENDING:
         return redirect(order)
     if attempt.mode != settings.PAYMENT_MODE or not configured():
+        return redirect(order)
+    if not attempt.seconds_left:
+        _release_if_due(attempt)
         return redirect(order)
     if attempt.mode == PaymentAttempt.Mode.SIMULATOR:
         return redirect("payments:simulate", attempt_id=attempt.pk)
@@ -121,7 +135,7 @@ def _owned_order(request, reference):
 @never_cache
 @require_safe
 def history(request):
-    page = Paginator(request.user.orders.all(), 15).get_page(request.GET.get("page"))
+    page = Paginator(request.user.orders.prefetch_related("payment_attempts"), 15).get_page(request.GET.get("page"))
     for order in page:
         order.steps, order.stage_number = stage_steps(order), stage_number(order)
     return render(request, "orders/history.html", {"page_obj": page})
@@ -158,6 +172,8 @@ def retry(request, reference):
     if not configured():
         messages.error(request, "Payment is temporarily unavailable.")
         return redirect(order)
+    if order.open_attempt:
+        _release_if_due(order.open_attempt)
     try:
         retry_order(order, settings.PAYMENT_MODE)
     except CartError as error:

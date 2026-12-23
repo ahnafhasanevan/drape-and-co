@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from threading import Barrier
@@ -11,14 +12,16 @@ from django.core.management import call_command
 from django.db import close_old_connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.cart.models import Cart, CartItem
 from apps.cart.services import CartError, quote_cart
 from apps.catalog.models import Variant
 from apps.payments.gateway import GatewayUnavailable, start_sandbox
+from apps.payments.release import release_overdue, release_unpaid_orders
 
 from .models import DeliveryState, Order, PaymentAttempt, PaymentState
-from .services import advance_delivery, place_order
+from .services import advance_delivery, claim_gateway_start, place_order, record_payment
 
 
 SHIPPING = {
@@ -27,7 +30,16 @@ SHIPPING = {
 }
 
 
-@override_settings(PAYMENT_MODE="simulator")
+# The tests keep these times even when .env shortens the window for a demo.
+HOLD_TIMES = {"UNPAID_ORDER_WINDOW": timedelta(minutes=30), "GATEWAY_GRACE": timedelta(minutes=15)}
+
+
+def age(attempt, minutes):
+    PaymentAttempt.objects.filter(pk=attempt.pk).update(created_at=timezone.now() - timedelta(minutes=minutes))
+    attempt.refresh_from_db()
+
+
+@override_settings(PAYMENT_MODE="simulator", **HOLD_TIMES)
 class ShoppingTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -197,10 +209,75 @@ class ShoppingTests(TestCase):
         self.assertEqual(order.payment_state, PaymentState.PAID)
         self.assertEqual(Order.objects.count(), 1)
 
+    def assert_stock(self, on_hand, reserved):
+        variant = Variant.objects.get(sku="DRP-001-IND")
+        self.assertEqual((variant.on_hand, variant.reserved), (on_hand, reserved))
+
+    def test_unpaid_order_releases_its_stock_and_both_ends_say_so(self):
+        order, payment, _ = self.place()
+        attempt = order.payment_attempts.get()
+        staff = Client()
+        staff.force_login(self.seller)
+        orders_url = reverse("admin:orders_order_changelist")
+        age(attempt, 29)
+        self.assertEqual(release_unpaid_orders(), (0, 0))
+        self.assert_stock(12, 2)
+        self.assertContains(self.client.get(order.get_absolute_url(), secure=True), "Pay by")
+        self.assertContains(self.client.get(reverse("orders:history"), secure=True), "Pay by")
+        self.assertContains(staff.get(orders_url, secure=True), "Stock held until")
+
+        age(attempt, 31)
+        self.assertContains(staff.get(orders_url, secure=True), "Stock hold ended")
+        output = StringIO()
+        call_command("release_unpaid_orders", stdout=output)
+        self.assertIn("Released 1 unpaid order(s). 0 still held.", output.getvalue())
+        self.assert_stock(12, 0)
+        self.assertEqual(release_unpaid_orders(), (0, 0))
+        page = self.client.get(order.get_absolute_url(), secure=True)
+        self.assertContains(page, "paid in time")
+        self.assertContains(page, "Retry payment")
+        released = staff.get(orders_url, secure=True)
+        self.assertContains(released, "Stock back on sale")
+        self.assertContains(released, '<span class="order-stage-label">Nothing to ship</span>', html=True)
+        self.assertContains(staff.get(reverse("admin:index"), secure=True), "?payment_state__exact=expired")
+
+        # A payment page left open must not sell stock that is back on the shelf.
+        self.client.post(payment.url, {"outcome": "success"}, secure=True)
+        order.refresh_from_db()
+        self.assertEqual(order.payment_state, PaymentState.EXPIRED)
+        self.assert_stock(12, 0)
+        retry = self.client.post(reverse("orders:retry", args=[order.pk]), secure=True)
+        self.assertEqual(release_unpaid_orders(), (0, 0))
+        self.assert_stock(12, 2)
+        self.client.post(retry.url, {"outcome": "success"}, secure=True)
+        order.refresh_from_db()
+        self.assertEqual(order.payment_state, PaymentState.PAID)
+        self.assert_stock(10, 0)
+        PaymentAttempt.objects.update(created_at=timezone.now() - timedelta(days=9))
+        self.assertEqual(release_unpaid_orders(), (0, 0))
+        self.assert_stock(10, 0)
+
+    def test_late_customer_is_served_before_the_worker_runs(self):
+        order, _, _ = self.place()
+        age(order.payment_attempts.get(), 31)
+        late = self.client.get(order.get_absolute_url(), secure=True)
+        self.assertContains(late, "The time to pay has ended.")
+        self.assertNotContains(late, "Continue to payment")
+        continued = self.client.post(reverse("orders:payment", args=[order.pk]), secure=True)
+        self.assertRedirects(continued, order.get_absolute_url(), fetch_redirect_response=False)
+        self.assert_stock(12, 0)
+        self.client.post(reverse("orders:retry", args=[order.pk]), secure=True)
+        age(order.payment_attempts.first(), 31)
+        # One click releases the old hold and starts a new one.
+        retry = self.client.post(reverse("orders:retry", args=[order.pk]), secure=True)
+        self.assertIn("/payments/simulate/", retry.url)
+        self.assert_stock(12, 2)
+        self.assertEqual(order.payment_attempts.count(), 3)
+
 
 @override_settings(
     PAYMENT_MODE="sandbox", SSL_STORE_ID="sandbox-fixture", SSL_STORE_PASSWORD="fixture-only",
-    SSL_CALLBACK_ORIGIN="https://callback.example.test",
+    SSL_CALLBACK_ORIGIN="https://callback.example.test", **HOLD_TIMES,
 )
 class SandboxContractTests(TestCase):
     def setUp(self):
@@ -304,8 +381,126 @@ class SandboxContractTests(TestCase):
         self.assertEqual(self.order.payment_state, PaymentState.REVIEW)
         self.assertEqual((self.variant.on_hand, self.variant.reserved), (12, 0))
 
+    def assert_order(self, state, on_hand, reserved):
+        self.order.refresh_from_db()
+        self.variant.refresh_from_db()
+        self.assertEqual(self.order.payment_state, state)
+        self.assertEqual((self.variant.on_hand, self.variant.reserved), (on_hand, reserved))
 
+    def report(self, *rows):
+        return {"APIConnect": "DONE", "no_of_trans_found": len(rows), "element": [
+            {"tran_id": self.attempt.transaction_id, **row} for row in rows
+        ]}
+
+    @patch("apps.payments.gateway._request")
+    def test_opened_payment_is_checked_before_its_stock_is_released(self, provider):
+        claim_gateway_start(self.attempt)
+        age(self.attempt, 44)  # The customer may still be on the SSLCOMMERZ page.
+        self.assertEqual(release_unpaid_orders(), (0, 1))
+        provider.assert_not_called()
+        self.assertNotContains(self.client.get(self.order.get_absolute_url(), secure=True), "Retry payment")
+
+        age(self.attempt, 46)
+        provider.side_effect = GatewayUnavailable
+        with self.assertLogs("apps.payments.release", "WARNING"):
+            self.assertEqual(release_unpaid_orders(), (0, 1))
+        self.assert_order(PaymentState.PENDING, 12, 2)
+
+        # The gateway lists a payment that its validator does not confirm yet.
+        provider.side_effect = [self.report({"status": "VALID", "val_id": "x"}), {"status": "INVALID_TRANSACTION"}]
+        self.assertEqual(release_unpaid_orders(), (0, 1))
+        self.assert_order(PaymentState.PENDING, 12, 2)
+
+        provider.side_effect = [{"APIConnect": "DONE", "no_of_trans_found": 0, "element": ""}]
+        self.assertEqual(release_unpaid_orders(), (1, 0))
+        self.assert_order(PaymentState.EXPIRED, 12, 0)
+
+        provider.side_effect = [self.validation()]
+        self.client.post(
+            reverse("payments:ipn"), {"tran_id": self.attempt.transaction_id, "val_id": "late"}, secure=True,
+        )
+        self.assert_order(PaymentState.REVIEW, 12, 0)
+
+    @patch("apps.payments.gateway._request")
+    def test_payment_found_during_the_check_confirms_the_order(self, provider):
+        claim_gateway_start(self.attempt)
+        age(self.attempt, 46)
+        provider.side_effect = [self.report({"status": "VALID", "val_id": "x"}), self.validation()]
+        self.assertEqual(release_unpaid_orders(), (0, 0))
+        self.assert_order(PaymentState.PAID, 10, 0)
+
+    @patch("apps.payments.gateway._request")
+    def test_unopened_payment_is_released_without_the_gateway_and_cannot_open_later(self, provider):
+        age(self.attempt, 31)
+        self.assertEqual(release_unpaid_orders(), (1, 0))
+        self.assert_order(PaymentState.EXPIRED, 12, 0)
+        self.attempt.refresh_from_db()
+        start_sandbox(self.attempt)
+        provider.assert_not_called()
+
+    @patch("apps.payments.gateway._request")
+    def test_payment_under_review_keeps_its_stock(self, provider):
+        record_payment(self.attempt, PaymentState.REVIEW)
+        age(self.attempt, 600)
+        self.assertEqual(release_unpaid_orders(), (0, 0))
+        record_payment(self.attempt, PaymentState.EXPIRED)
+        self.assert_order(PaymentState.REVIEW, 12, 2)
+        provider.assert_not_called()
+
+    @patch("apps.payments.release.record_payment")
+    def test_one_faulty_order_does_not_block_the_others(self, record):
+        cart = Cart.objects.get(customer=self.customer)
+        CartItem.objects.create(cart=cart, variant=self.variant, quantity=1)
+        second = place_order(self.customer, cart, SHIPPING, uuid4(), quote_cart(cart).fingerprint, "sandbox")
+        age(self.attempt, 40)
+        age(second.payment_attempts.get(), 31)
+
+        def fail_first(attempt, result):
+            if attempt.order_id == self.order.pk:
+                raise RuntimeError("fixture")
+            record_payment(attempt, result)
+
+        record.side_effect = fail_first
+        with self.assertLogs("apps.payments.release", "ERROR"):
+            self.assertEqual(release_unpaid_orders(), (1, 1))
+        self.assert_order(PaymentState.PENDING, 12, 2)
+
+
+@override_settings(**HOLD_TIMES)
 class StockCompetitionTests(TransactionTestCase):
+    def test_payment_and_release_at_the_same_moment_settle_the_stock_once(self):
+        call_command("seed_demo", stdout=StringIO())
+        variant = Variant.objects.get(sku="DRP-001-IND")
+        user = get_user_model().objects.create_user("racer", "racer@example.test")
+        cart = Cart.objects.create(customer=user)
+
+        def run(task):
+            close_old_connections()
+            try:
+                start.wait()
+                task()
+            finally:
+                close_old_connections()
+
+        for _ in range(8):
+            Variant.objects.filter(pk=variant.pk).update(on_hand=5, reserved=0)
+            CartItem.objects.create(cart=cart, variant=variant, quantity=1)
+            order = place_order(user, cart, SHIPPING, uuid4(), quote_cart(cart).fingerprint, "simulator")
+            attempt = order.payment_attempts.get()
+            age(attempt, 31)
+            start = Barrier(2, timeout=5)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(run, (
+                    lambda: record_payment(attempt, PaymentState.PAID),
+                    lambda: release_overdue(PaymentAttempt.objects.get(pk=attempt.pk)),
+                )))
+            order.refresh_from_db()
+            variant.refresh_from_db()
+            self.assertIn((order.payment_state, variant.on_hand, variant.reserved), (
+                (PaymentState.PAID, 4, 0), (PaymentState.EXPIRED, 5, 0),
+            ))
+            self.assertFalse(order.stock_holds.exists())
+
     def test_two_checkout_requests_cannot_both_reserve_last_unit(self):
         call_command("seed_demo", stdout=StringIO())
         variant = Variant.objects.get(sku="DRP-001-IND")

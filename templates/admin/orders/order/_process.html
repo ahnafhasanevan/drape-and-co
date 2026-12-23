@@ -18,7 +18,8 @@
         </li>
       {% endfor %}
     </ol>
-    {% if order.payment_state != 'paid' %}<p class="order-menu-note">Shipping starts once the payment is confirmed.</p>{% endif %}
+    {% if order.payment_state == 'expired' %}<p class="order-menu-note">The customer did not pay in time, so the stock is back on sale. They can still retry.</p>
+    {% elif order.payment_state != 'paid' %}<p class="order-menu-note">Shipping starts once the payment is confirmed.</p>{% endif %}
     <div class="order-menu-links">
       {% if can_check_payment %}
         <button type="submit" data-order-task formaction="{% url 'admin:orders_order_payment' order.pk %}?next={{ next_url|urlencode:'' }}">Check payment with SSLCOMMERZ</button>

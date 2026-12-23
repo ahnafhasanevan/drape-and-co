@@ -52,11 +52,19 @@ The [welcome landing](http://127.0.0.1:8080/) has three model scenes with an **A
 
 Both sets of wording live in `apps/orders/stages.py` and `DeliveryState`. Move an order to stage 3 when the courier collects the parcel. Orders from the earlier flow keep their dates: Packed becomes stage 2, and Shipped becomes stage 3 because the courier already had the parcel.
 
+### Unpaid orders
+
+Placing an order holds its stock for 30 minutes. The buyer sees the deadline on the payment and order pages, and the seller sees it under the payment state in **Orders**. The `worker` service checks every minute. It marks an overdue order **Not paid in time** and puts its stock back on sale. The buyer can still choose **Retry payment** while the items are available, which starts a new 30 minutes.
+
+To show this in a demo, set `UNPAID_ORDER_MINUTES=1` in the private `.env` and run `docker compose up -d --wait`. Place an order, leave the payment page, and watch the available count on the product page return within two minutes. `docker compose logs worker` lists each release. `docker compose exec web python manage.py release_unpaid_orders` runs one check by hand.
+
+If **Stock hold ended** stays in red on an order, the worker is stopped or SSLCOMMERZ could not be reached. Orders under payment review keep their stock until the payment is settled.
+
 ### SSLCOMMERZ sandbox
 
 The local default is `PAYMENT_MODE=simulator`. To use hosted sandbox checkout, set `PAYMENT_MODE=sandbox`, `SSL_STORE_ID`, `SSL_STORE_PASSWORD`, and `SSL_CALLBACK_ORIGIN` in the private `.env`. Use your own test-store credentials and an HTTPS callback origin with no path. Forward that HTTPS origin to the callback-only listener at `http://127.0.0.1:8090`. It accepts only the return and IPN paths. Configure the store's IPN URL as `<SSL_CALLBACK_ORIGIN>/payments/ssl/ipn/` and run `docker compose up -d --wait` to apply the environment changes. Use fictional shipping details and SSLCOMMERZ’s sandbox payment methods. [SSLCOMMERZ integration guide](https://developer.sslcommerz.com/doc/v4/index.html)
 
-The store checks the transaction reference, BDT amount, and risk status with SSLCOMMERZ before marking an order paid. An uncertain result remains pending or under review. Use **Check payment status** on the order page, or **Check payment with SSLCOMMERZ** in the order's menu in the seller workspace.
+The store checks the transaction reference, BDT amount, and risk status with SSLCOMMERZ before marking an order paid. An uncertain result remains pending or under review. A buyer who has opened the SSLCOMMERZ page gets 15 extra minutes, and the worker asks SSLCOMMERZ about the payment before releasing the stock. If SSLCOMMERZ cannot answer, the stock stays held. A payment that arrives after the release goes to review. Use **Check payment status** on the order page, or **Check payment with SSLCOMMERZ** in the order's menu in the seller workspace.
 
 ## Admin dashboard
 
@@ -89,7 +97,7 @@ docker compose exec web python manage.py test
 python scripts/check_local.py
 ```
 
-Django and Daphne serve the application, PostgreSQL stores orders and chat history, Redis supports login throttling and live chat, and Caddy handles HTTPS. Passwords use salted Argon2id. The tests cover account recovery, seller permissions, catalog filters, cart totals, concurrent stock reservations, order ownership, sandbox response handling, delivery transitions, and private WebSocket connections.
+Django and Daphne serve the application, PostgreSQL stores orders and chat history, Redis supports login throttling and live chat, Caddy handles HTTPS, and a small worker releases stock from unpaid orders. Passwords use salted Argon2id. The tests cover account recovery, seller permissions, catalog filters, cart totals, concurrent stock reservations, the release of unpaid stock, order ownership, sandbox response handling, delivery transitions, and private WebSocket connections.
 
 ## Project records
 

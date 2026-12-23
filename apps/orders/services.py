@@ -13,6 +13,10 @@ from .models import DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttem
 from .stages import next_stage
 
 
+# These outcomes returned the stock, so the customer may try again while it lasts.
+RETRYABLE = (PaymentState.FAILED, PaymentState.EXPIRED)
+
+
 def payment_review_orders(orders):
     flagged_attempts = PaymentAttempt.objects.filter(order_id=OuterRef("pk"), state=PaymentState.REVIEW)
     return orders.filter(Q(payment_state=PaymentState.REVIEW) | Exists(flagged_attempts))
@@ -65,7 +69,7 @@ def place_order(customer, cart, shipping, checkout_key, fingerprint, mode):
 def retry_order(order, mode):
     order = Order.objects.select_for_update().get(pk=order.pk)
     previous = order.payment_attempts.first()
-    if order.payment_state != PaymentState.FAILED or previous.mode != mode:
+    if order.payment_state not in RETRYABLE or previous.mode != mode:
         return
     lines = list(order.lines.order_by("variant_id"))
     variants = lock_variants(line.variant_id for line in lines)
@@ -83,7 +87,7 @@ def record_payment(attempt, result):
     attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt.pk)
     if attempt.state == PaymentState.PAID or result == PaymentState.PENDING:
         return
-    if attempt.state == PaymentState.FAILED:
+    if attempt.state in RETRYABLE:
         # A late genuine gateway payment requires review after stock was released.
         if result in (PaymentState.PAID, PaymentState.REVIEW) and attempt.mode == PaymentAttempt.Mode.SANDBOX:
             attempt.state = PaymentState.REVIEW
@@ -94,12 +98,14 @@ def record_payment(attempt, result):
         return
     if order.payment_state == PaymentState.PAID:
         return
+    if result == PaymentState.EXPIRED and order.payment_state != PaymentState.PENDING:
+        return  # A payment under review keeps its stock until staff settle it.
 
     other_review = order.payment_attempts.exclude(pk=attempt.pk).filter(state=PaymentState.REVIEW).exists()
     holds = list(order.stock_holds.order_by("variant_id"))
     if other_review or (result == PaymentState.PAID and not holds):
         result = PaymentState.REVIEW
-    if result in (PaymentState.PAID, PaymentState.FAILED):
+    if result == PaymentState.PAID or result in RETRYABLE:
         variants = lock_variants(hold.variant_id for hold in holds)
         for hold in holds:
             variant = variants[hold.variant_id]

@@ -12,7 +12,7 @@ from apps.messaging.services import serves_inbox
 from apps.payments.gateway import GatewayUnavailable, reconcile_attempt
 
 from .models import DeliveryEvent, Order, OrderLine, PaymentAttempt, PaymentState
-from .services import advance_delivery, payment_review_orders
+from .services import RETRYABLE, advance_delivery, payment_review_orders
 from .stages import STAFF_LABELS, next_stage, staff_label, stage_number, stage_steps
 
 
@@ -166,13 +166,13 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
     @admin.display(description="Shipping stage", ordering="delivery_state")
     def shipping_stage(self, order):
         return render_to_string("admin/orders/order/_stage.html", {
-            "order": order, "label": staff_label(order.delivery_state), "reached": stage_number(order),
+            "order": order, "label": self.delivery_stage(order), "reached": stage_number(order),
             "steps": stage_steps(order),
         })
 
     @admin.display(description="Shipping stage")
     def delivery_stage(self, order):
-        return staff_label(order.delivery_state)
+        return "Nothing to ship" if order.payment_state in RETRYABLE else staff_label(order.delivery_state)
 
     def render_cells(self, request, order, next_url, on_order_page=False):
         can_change = self.has_change_permission(request, order)

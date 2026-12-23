@@ -4,6 +4,7 @@
 {% block account_content %}
   <p>Choose a result for this demo order.</p>
   <p><strong class="money">৳{{ order.total|floatformat:2 }}</strong> · Order {{ order.reference }}</p>
+  {% include "orders/_pay_by.html" with attempt=attempt only %}
   <form class="commerce-actions account-form" method="post">
     {% csrf_token %}
     <button class="button" name="outcome" value="success" type="submit">Simulate success</button>

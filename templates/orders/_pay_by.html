@@ -1,0 +1,3 @@
+{% if attempt.seconds_left %}
+  <p class="pay-by" data-seconds-left="{{ attempt.seconds_left }}">Pay by <time datetime="{{ attempt.pay_by|date:'c' }}">{{ attempt.pay_by|date:"j M, H:i" }}</time> to keep these items. <span data-time-left></span></p>
+{% endif %}

@@ -84,4 +84,4 @@ def simulate(request, attempt_id):
         result = PaymentState.PAID if request.POST["outcome"] == "success" else PaymentState.FAILED
         record_payment(attempt, result)
         return redirect(attempt.order)
-    return render(request, "orders/simulate.html", {"order": attempt.order})
+    return render(request, "orders/simulate.html", {"order": attempt.order, "attempt": attempt})

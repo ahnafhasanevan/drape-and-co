@@ -248,3 +248,19 @@ if (routeProgress) {
   window.addEventListener("pagehide", resetProgress);
   window.addEventListener("pageshow", resetProgress);
 }
+
+for (const notice of document.querySelectorAll("[data-seconds-left]")) {
+  // The server sends the time left, so a wrong clock on the customer's device does not matter.
+  const deadline = performance.now() + Number(notice.dataset.secondsLeft) * 1000;
+  const output = notice.querySelector("[data-time-left]");
+  const update = () => {
+    const seconds = Math.ceil((deadline - performance.now()) / 1000);
+    if (seconds <= 0) {
+      window.location.reload();
+      return;
+    }
+    output.textContent = seconds > 60 ? `${Math.ceil(seconds / 60)} min left` : `${seconds} sec left`;
+    setTimeout(update, 1000);
+  };
+  update();
+}

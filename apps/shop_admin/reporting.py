@@ -296,6 +296,7 @@ def payment_overview():
         "confirmed": counts.get(PaymentState.PAID, 0),
         "pending": counts.get(PaymentState.PENDING, 0),
         "failed": counts.get(PaymentState.FAILED, 0),
+        "expired": counts.get(PaymentState.EXPIRED, 0),
         "review": flagged,
     }
 

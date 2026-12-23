@@ -27,13 +27,14 @@ services:
   web:
     build: .
     restart: unless-stopped
-    environment:
+    environment: &app_environment
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Run python scripts/init_env.py}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/init_env.py}
       PAYMENT_MODE: ${PAYMENT_MODE:-simulator}
       SSL_STORE_ID: ${SSL_STORE_ID:-}
       SSL_STORE_PASSWORD: ${SSL_STORE_PASSWORD:-}
       SSL_CALLBACK_ORIGIN: ${SSL_CALLBACK_ORIGIN:-}
+      UNPAID_ORDER_MINUTES: ${UNPAID_ORDER_MINUTES:-30}
     volumes:
       - media:/app/media
     depends_on:
@@ -49,6 +50,16 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+  # Puts stock from unpaid orders back on sale. Runs the same code as web.
+  worker:
+    build: .
+    init: true
+    restart: unless-stopped
+    command: ["python", "manage.py", "release_unpaid_orders", "--every", "60"]
+    environment: *app_environment
+    depends_on:
+      web:
+        condition: service_healthy
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped

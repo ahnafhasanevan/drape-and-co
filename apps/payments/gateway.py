@@ -128,24 +128,30 @@ def _validated_result(attempt, val_id):
 
 
 def reconcile_attempt(attempt, val_id=""):
+    """Record what SSLCOMMERZ knows. Returns whether it reports a payment for this attempt."""
     if attempt.mode != PaymentAttempt.Mode.SANDBOX or not configured():
         raise GatewayUnavailable
     if attempt.state == PaymentState.PAID:
-        return
+        return True
+    reported = bool(val_id)
     if val_id:
         result = _validated_result(attempt, val_id)
     else:
         details = _request(
             "/validator/api/merchantTransIDvalidationAPI.php", {"tran_id": attempt.transaction_id, "v": 1},
         )
-        if details.get("APIConnect") != "DONE" or not isinstance(details.get("element"), list):
+        elements = details.get("element")
+        if not elements and str(details.get("no_of_trans_found")) == "0":
+            elements = []  # The customer never tried to pay.
+        if details.get("APIConnect") != "DONE" or not isinstance(elements, list):
             raise GatewayUnavailable
         rows = [
-            row for row in details["element"]
+            row for row in elements
             if isinstance(row, dict) and row.get("tran_id") == attempt.transaction_id
         ]
         validated_ids = {row.get("val_id") for row in rows if row.get("status") in VALID and isinstance(row.get("val_id"), str)}
         validated_ids.discard("")
+        reported = any(row.get("status") in VALID for row in rows)
         if len(validated_ids) > 1:
             result = PaymentState.REVIEW
         elif validated_ids:
@@ -155,3 +161,4 @@ def reconcile_attempt(attempt, val_id=""):
         else:
             result = PaymentState.PENDING
     record_payment(attempt, result)
+    return reported

@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import global_settings
@@ -57,6 +58,10 @@ PAYMENT_MODE = os.environ.get("PAYMENT_MODE", "simulator")
 SSL_STORE_ID = os.environ.get("SSL_STORE_ID", "")
 SSL_STORE_PASSWORD = os.environ.get("SSL_STORE_PASSWORD", "")
 SSL_CALLBACK_ORIGIN = os.environ.get("SSL_CALLBACK_ORIGIN", "").rstrip("/")
+# An unpaid order holds its stock for this long. Each retry starts a new window.
+UNPAID_ORDER_WINDOW = timedelta(minutes=max(1, int(os.environ.get("UNPAID_ORDER_MINUTES", "30"))))
+# A customer already on the SSLCOMMERZ page gets this much longer to finish paying.
+GATEWAY_GRACE = timedelta(minutes=15)
 
 AUTH_USER_MODEL = "accounts.User"
 AUTHENTICATION_BACKENDS = ["apps.accounts.backends.ThrottledModelBackend"]

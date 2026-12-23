@@ -12,6 +12,7 @@
     <section class="commerce-panel commerce-summary">
       {% include "orders/_quote.html" %}
       {% if payment_mode == 'simulator' %}<p>Simulated payment for the demo.</p>{% else %}<p>You’ll continue to the SSLCOMMERZ sandbox.</p>{% endif %}
+      <p>We hold your items for {{ hold_minutes }} minute{{ hold_minutes|pluralize }} while you pay.</p>
       <form method="post" action="{% url 'checkout:pay' %}">
         {% csrf_token %}<input type="hidden" name="key" value="{{ draft.key }}">
         <button class="button pay-button" type="submit">Pay ৳{{ quote.total|floatformat:2 }}</button>
