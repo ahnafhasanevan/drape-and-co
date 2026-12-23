@@ -36,6 +36,7 @@ TEMPLATES = [{
         "django.contrib.auth.context_processors.auth",
         "django.contrib.messages.context_processors.messages",
         "apps.cart.context_processors.cart_badge",
+        "apps.messaging.context_processors.message_counters",
         "apps.catalog.context_processors.collection_navigation",
     ]},
 }]

@@ -11,6 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_safe
 
 from apps.cart.services import CartError, current_cart, quote_cart
+from apps.messaging.services import own_conversations, unread_by_customer
 from apps.payments.gateway import GatewayUnavailable, configured, reconcile_attempt, start_sandbox
 from apps.payments.release import release_overdue
 
@@ -135,7 +136,7 @@ def _owned_order(request, reference):
 @never_cache
 @require_safe
 def history(request):
-    page = Paginator(request.user.orders.prefetch_related("payment_attempts"), 15).get_page(request.GET.get("page"))
+    page = Paginator(request.user.orders.prefetch_related("payment_attempts__refund"), 15).get_page(request.GET.get("page"))
     for order in page:
         order.steps, order.stage_number = stage_steps(order), stage_number(order)
     return render(request, "orders/history.html", {"page_obj": page})
@@ -148,12 +149,16 @@ def detail(request, reference):
     order = _owned_order(request, reference)
     attempt = order.payment_attempts.first()
     reached = stage_number(order)
+    refunds = list(Refund.objects.filter(attempt__order=order).select_related("attempt"))
     return render(request, "orders/detail.html", {
         "order": order, "attempt": attempt, "payment_enabled": bool(
             configured() and attempt and attempt.mode == settings.PAYMENT_MODE
         ),
         "steps": stage_steps(order, order.delivery_events.all()),
-        "refunds": Refund.objects.filter(attempt__order=order).select_related("attempt"),
+        "new_reply": unread_by_customer(
+            own_conversations(request.user).filter(topic_key=f"order:{order.pk.hex}"),
+        ).exists(),
+        "refunds": refunds, "refunds_done": all(refund.state == Refund.State.DONE for refund in refunds),
         "stage_note": STAGES[reached - 1].customer_note if reached else "",
     })
 

@@ -21,6 +21,7 @@ from apps.cart.models import Cart, CartItem
 from apps.cart.services import CartError, quote_cart
 from apps.catalog.models import Variant
 from apps.payments.gateway import GatewayUnavailable, start_sandbox
+from apps.payments.refunds import follow_refunds, send_refund
 from apps.payments.release import release_overdue, release_unpaid_orders
 from apps.shop_admin.reporting import confirmed_sales
 
@@ -540,6 +541,9 @@ class SandboxContractTests(TestCase):
         self.assertEqual(session_request["total_amount"], "1560.00")
         self.assertEqual(session_request["ipn_url"], "https://callback.example.test/payments/ssl/ipn/")
         self.assertRegex(session_request["tran_id"], r"^[A-Z2-7]{26}$")
+        # The real sandbox refuses a courier order without these: "The ship name field is required."
+        for field in ("name", "add1", "city", "postcode", "country"):
+            self.assertEqual(session_request[f"ship_{field}"], session_request[f"cus_{field}"])
         self.assertEqual(
             self.client.get(reverse("payments:simulate", args=[self.attempt.pk]), secure=True).status_code, 404
         )
@@ -714,7 +718,7 @@ class SandboxContractTests(TestCase):
         staff.force_login(self.seller())
         self.pay(provider, self.attempt, amount="1.00", currency_amount="1.00")
         self.assertContains(settle(staff, self.attempt, "accept"), "The customer paid ৳1.00 of ৳1560.00.")
-        self.assertContains(settle(staff, self.attempt, amount="1.00"), "This field is required.")
+        self.assertContains(settle(staff, self.attempt, amount="1.00"), "This payment has no bank reference")
         self.assert_order(PaymentState.REVIEW, 12, 2)
         settle(staff, self.attempt, amount="1.00", reference="REF-1")
         self.assert_order(PaymentState.REFUNDED, 12, 0)
@@ -722,6 +726,111 @@ class SandboxContractTests(TestCase):
         # A repeated notification for the refunded payment changes nothing.
         self.pay(provider, self.attempt)
         self.assert_order(PaymentState.REFUNDED, 12, 0)
+
+    @patch("apps.payments.gateway._request")
+    def test_shop_setup_problem_is_shown_to_staff_and_not_to_the_customer(self, provider):
+        staff = Client()
+        staff.force_login(self.seller())
+        provider.return_value = {"status": "FAILED", "failedreason": "Invalid Store ID or Store is inactive."}
+        with self.assertLogs("apps.payments.gateway", "ERROR"):
+            start_sandbox(self.attempt)
+        self.assert_order(PaymentState.FAILED, 12, 0)
+        page = staff.get(reverse("admin:orders_order_settlement", args=[self.order.pk]), secure=True)
+        self.assertContains(page, "Invalid Store ID or Store is inactive.")
+        self.assertNotContains(self.client.get(self.order.get_absolute_url(), secure=True), "Store ID")
+
+    @patch("apps.payments.gateway._request")
+    def test_real_replies_for_an_abandoned_payment_release_its_stock(self, provider):
+        claim_gateway_start(self.attempt)
+        for state, count in (("INVALID", 0), ("PROCESSING", 1)):  # Neither status is in their documentation.
+            with self.subTest(state):
+                PaymentAttempt.objects.filter(pk=self.attempt.pk).update(state=PaymentState.PENDING)
+                Order.objects.filter(pk=self.order.pk).update(payment_state=PaymentState.PENDING)
+                age(self.attempt, 46)
+                provider.side_effect = [{"APIConnect": "DONE", "no_of_trans_found": count, "element": [
+                    {"tran_id": self.attempt.transaction_id, "status": state, "val_id": "", "bank_tran_id": None},
+                ]}]
+                self.assertEqual(release_unpaid_orders(), (1, 0))
+                self.assertEqual(PaymentAttempt.objects.get(pk=self.attempt.pk).state, PaymentState.EXPIRED)
+
+    @patch("apps.payments.gateway._request")
+    def test_refund_goes_through_sslcommerz_once_and_is_followed_to_the_end(self, provider):
+        staff = Client()
+        staff.force_login(self.seller())
+        self.pay(provider, self.attempt, bank_tran_id="BANK-1")
+        send_waiting_emails()
+        provider.reset_mock(side_effect=True)
+        provider.return_value = {"APIConnect": "DONE", "status": "success", "refund_ref_id": "4045d0ab9979b"}
+        self.assertContains(settle(staff, self.attempt, amount="500", restock="on"), "SSLCOMMERZ accepted the refund")
+        settle(staff, self.attempt, amount="500")
+        refund = Refund.objects.get()
+        send_refund(refund)
+        provider.assert_called_once()
+        sent = provider.call_args.args[1]
+        self.assertEqual((sent["bank_tran_id"], sent["refund_amount"]), ("BANK-1", "500.00"))
+        self.assertLessEqual(len(sent["refund_trans_id"]), 30)
+        self.assertEqual((refund.state, refund.reference), ("processing", "4045d0ab9979b"))
+        self.assert_order(PaymentState.REFUNDED, 12, 0)
+        page = self.client.get(self.order.get_absolute_url(), secure=True)
+        self.assertContains(page, "is on its way back")
+        self.assertContains(page, "Refund pending")
+        self.assertEqual(send_waiting_emails(), 1)
+        self.assertIn("৳500.00 is on its way back", mail.outbox[-1].body)
+
+        for status, state in (("processing", "processing"), ("refunded", "done")):
+            Refund.objects.update(checked_at=None)
+            provider.return_value = {"APIConnect": "DONE", "refund_ref_id": "4045d0ab9979b", "status": status}
+            follow_refunds()
+            self.assertEqual(Refund.objects.get().state, state)
+        self.assertContains(self.client.get(self.order.get_absolute_url(), secure=True), "This order was cancelled and refunded.")
+
+    @patch("apps.payments.gateway._request")
+    def test_refused_refund_is_flagged_and_the_customer_is_not_told_it_is_back(self, provider):
+        staff = Client()
+        staff.force_login(self.seller())
+        self.pay(provider, self.attempt, bank_tran_id="BANK-1")
+        send_waiting_emails()
+        provider.side_effect = [{"APIConnect": "DONE", "status": "failed", "errorReason": "Invalid Request"}]
+        with self.assertLogs("apps.payments.refunds", "ERROR"):
+            self.assertContains(settle(staff, self.attempt), "was not sent. SSLCOMMERZ refused it: Invalid Request")
+        self.assertEqual(send_waiting_emails(), 0)
+        page = self.client.get(self.order.get_absolute_url(), secure=True)
+        self.assertContains(page, "will be refunded")
+        self.assertNotContains(page, "cancelled and refunded")
+        self.assertNotContains(page, "Invalid Request")
+        flagged = staff.get(reverse("admin:orders_order_changelist") + "?needs_review=yes", secure=True)
+        self.assertContains(flagged, "Refund not sent")
+        self.assertContains(flagged, "Finish the refund")
+
+        provider.side_effect = GatewayUnavailable  # The answer was lost, so the money may be on its way.
+        self.assertContains(settle(staff, self.attempt, "resend"), "Look for this refund in the merchant panel")
+        url = reverse("admin:orders_order_settlement", args=[self.order.pk])
+        fields = {"attempt": self.attempt.pk, "decision": "reference", "reference": "PANEL-9"}
+        staff.post(url, fields, secure=True)
+        self.assertEqual((Refund.objects.get().state, Refund.objects.get().reference), ("done", "PANEL-9"))
+        self.assertContains(staff.post(url, fields, secure=True, follow=True), "This refund changed after you opened the page.")
+        self.assertEqual(send_waiting_emails(), 1)
+
+    @patch("apps.payments.gateway._request")
+    def test_worker_finishes_refunds_that_a_stopped_server_left_behind(self, provider):
+        seller = self.seller()
+        self.pay(provider, self.attempt, bank_tran_id="BANK-1")
+        refund = refund_payment(self.attempt, seller, seen="paid", amount=Decimal("1560"), reason="Test")
+        provider.reset_mock(side_effect=True)
+        follow_refunds()
+        provider.assert_not_called()  # The page that made it may still be sending it.
+        long_ago = timezone.now() - timedelta(minutes=5)
+        Refund.objects.update(created_at=long_ago)
+        provider.return_value = {"APIConnect": "DONE", "status": "success", "refund_ref_id": "ref"}
+        follow_refunds()
+        refund.refresh_from_db()
+        self.assertEqual(refund.state, "processing")
+        Refund.objects.update(state="sending", checked_at=long_ago)
+        provider.reset_mock()
+        follow_refunds()
+        refund.refresh_from_db()
+        self.assertEqual(refund.state, "failed")  # Sending it again could pay twice, so staff look first.
+        provider.assert_not_called()
 
     @patch("apps.payments.gateway._request")
     def test_unusable_gateway_details_go_to_review_without_an_amount(self, provider):

@@ -84,7 +84,15 @@ def start_sandbox(attempt):
         "cus_state": order.city[:50],
         "cus_postcode": order.postcode,
         "cus_country": "Bangladesh",
+        # SSLCOMMERZ refuses a session with a shipping method and no delivery address.
         "shipping_method": "Courier",
+        "ship_name": order.recipient[:50],
+        "ship_add1": order.address[:50],
+        "ship_add2": order.address[50:100],
+        "ship_city": order.city[:50],
+        "ship_state": order.city[:50],
+        "ship_postcode": order.postcode,
+        "ship_country": "Bangladesh",
         "num_of_item": order.lines.count(),
         "product_name": "Drape & Co. lungis",
         "product_category": "Clothing",
@@ -93,7 +101,12 @@ def start_sandbox(attempt):
     try:
         response = _request("/gwprocess/v4/api.php", fields, post=True)
         if response.get("status") == "FAILED":
-            record_payment(attempt, PaymentState.FAILED)
+            # No payment page exists, so this is a shop problem and not a declined payment.
+            reason = str(response.get("failedreason") or "no reason given")[:200]
+            logger.error("SSLCOMMERZ refused to open a payment for %s: %s", order, reason)
+            record_payment(attempt, PaymentState.FAILED, {
+                "review_note": f"SSLCOMMERZ refused to open this payment: {reason}",
+            })
             return
         url = response.get("GatewayPageURL", "")
         if not isinstance(url, str):
@@ -168,3 +181,29 @@ def reconcile_attempt(attempt, val_id=""):
             result = PaymentState.PENDING
     record_payment(attempt, result, evidence)
     return reported
+
+
+def request_refund(refund):
+    """Returns (accepted, reference, reason). SSLCOMMERZ processes an accepted refund later."""
+    if not configured():
+        return False, "", "SSLCOMMERZ is not set up in this shop."
+    attempt = refund.attempt
+    details = _request("/validator/api/merchantTransIDvalidationAPI.php", {
+        "bank_tran_id": attempt.gateway_reference, "refund_trans_id": f"R{attempt.transaction_id}",
+        "refund_amount": f"{refund.amount:.2f}", "refund_remarks": refund.reason,
+        "refe_id": attempt.order.reference, "v": 1,
+    })
+    reference = str(details.get("refund_ref_id") or "")[:50]
+    if details.get("APIConnect") == "DONE" and details.get("status") in ("success", "processing") and reference:
+        return True, reference, ""
+    return False, "", str(details.get("errorReason") or details.get("APIConnect") or "no reason given")[:200]
+
+
+def refund_status(reference):
+    """Returns SSLCOMMERZ's word for a refund: processing, refunded or cancelled."""
+    if not configured():
+        raise GatewayUnavailable
+    details = _request("/validator/api/merchantTransIDvalidationAPI.php", {"refund_ref_id": reference, "v": 1})
+    if details.get("APIConnect") != "DONE" or details.get("refund_ref_id") != reference:
+        raise GatewayUnavailable
+    return details.get("status")

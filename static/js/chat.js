@@ -38,7 +38,7 @@
     try {
       do {
         refreshRequested = false;
-        const response = await fetch(form.dataset.updates + "?after=" + cursor, {
+        const response = await fetch(`${form.dataset.updates}?after=${cursor}${document.hidden ? "" : "&seen=1"}`, {
           headers: {Accept: "application/json"},
           cache: "no-store",
         });
@@ -46,6 +46,7 @@
         const data = await response.json();
         const nearBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 80;
         data.entries.forEach(append);
+        if (data.entries.length) document.dispatchEvent(new Event("messages-read"));
         if (nearBottom) history.scrollTop = history.scrollHeight;
         refreshRequested ||= data.more;
       } while (refreshRequested);
@@ -101,6 +102,7 @@
     }
   });
 
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
   history.scrollTop = history.scrollHeight;
   connect();
   window.setInterval(sync, 8000);

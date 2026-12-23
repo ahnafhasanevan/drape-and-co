@@ -1,3 +1,8 @@
 {% for refund in refunds %}
-  <p class="refund-note"><strong>৳{{ refund.amount|floatformat:2 }} refunded</strong> on <time datetime="{{ refund.created_at|date:'c' }}">{{ refund.created_at|date:"j M Y, H:i" }}</time>{% if refund.attempt.mode == 'simulator' %} (simulated){% endif %}. Reason: {{ refund.reason }}</p>
+  <p class="refund-note">
+    {% if refund.state == 'done' %}<strong>৳{{ refund.amount|floatformat:2 }} refunded</strong> on <time datetime="{{ refund.created_at|date:'c' }}">{{ refund.created_at|date:"j M Y, H:i" }}</time>{% if refund.attempt.mode == 'simulator' %} (simulated){% endif %}.
+    {% elif refund.state == 'processing' %}<strong>৳{{ refund.amount|floatformat:2 }} is on its way back.</strong> SSLCOMMERZ is processing the refund we requested on <time datetime="{{ refund.created_at|date:'c' }}">{{ refund.created_at|date:"j M Y, H:i" }}</time>.
+    {% else %}<strong>৳{{ refund.amount|floatformat:2 }} will be refunded.</strong> The shop is arranging it.{% endif %}
+    Reason: {{ refund.reason }}
+  </p>
 {% endfor %}

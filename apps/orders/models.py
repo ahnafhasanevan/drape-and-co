@@ -53,6 +53,25 @@ class Order(models.Model):
         return str(self.pk).split("-")[0].upper()
 
     @property
+    def payment_label(self):
+        """The payment state in words. A refund counts as done only when the money is back."""
+        refunds = [getattr(attempt, "refund", None) for attempt in self.payment_attempts.all()]
+        if self.payment_state == PaymentState.REFUNDED and any(
+            refund and refund.state != Refund.State.DONE for refund in refunds
+        ):
+            return "Refund pending"
+        return self.get_payment_state_display()
+
+    @property
+    def unsent_refund(self):
+        """A refund the customer is owed that SSLCOMMERZ has not accepted."""
+        for attempt in self.payment_attempts.all():
+            refund = getattr(attempt, "refund", None)
+            if refund and refund.state == Refund.State.FAILED:
+                return refund
+        return None
+
+    @property
     def open_attempt(self):
         """The payment this order is waiting for. Its stock is held until the attempt ends."""
         attempt = self.payment_attempts.first()
@@ -148,12 +167,22 @@ class PaymentAttempt(models.Model):
 
 
 class Refund(models.Model):
-    """Money returned for one payment. It is written once and never edited."""
+    """Money returned for one payment. The decision is final. Only its progress changes."""
+    class State(models.TextChoices):
+        WAITING = "waiting", "Waiting to be sent"
+        SENDING = "sending", "Being sent"
+        PROCESSING = "processing", "On its way"
+        DONE = "done", "Refunded"
+        FAILED = "failed", "Not sent"
+
     attempt = models.OneToOneField(PaymentAttempt, on_delete=models.CASCADE, related_name="refund")
     amount = models.DecimalField(max_digits=18, decimal_places=2)
     reason = models.CharField(max_length=200)
     reference = models.CharField(max_length=80, blank=True)
     restocked = models.BooleanField(default=False)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.DONE)
+    note = models.CharField(max_length=300, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

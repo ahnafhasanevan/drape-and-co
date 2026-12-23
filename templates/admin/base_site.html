@@ -5,6 +5,13 @@
   {{ block.super }}
   <link rel="stylesheet" href="{% static 'css/admin-models.css' %}">
 {% endblock %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'js/message-badge.js' %}" defer></script>{% endblock %}
+{% block userlinks %}
+  {% if answers_messages %}
+    <a class="admin-messages" href="{% url 'admin:messaging_conversation_changelist' %}" data-message-badge="{% url 'admin:messaging_conversation_waiting' %}">Customer messages{% include "messaging/_counter.html" with count=messages_to_answer note="to answer" only %}</a> /
+  {% endif %}
+  {{ block.super }}
+{% endblock %}
 {% block branding %}
   <div id="site-name"><a href="{% url 'admin:index' %}">Drape &amp; Co. <span>Admin</span></a></div>
   {% if user.is_anonymous %}{% include "admin/color_theme_toggle.html" %}{% endif %}

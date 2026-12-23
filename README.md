@@ -41,7 +41,7 @@ The [welcome landing](http://127.0.0.1:8080/) has three model scenes with an **A
 1. Open the HTTPS storefront. Add two ৳750 indigo variants to the cart and check the **৳1,560** total, including ৳60 delivery. Sign in or create a customer account at checkout to keep the guest cart.
 2. Enter a fictional address and Bangladesh mobile number, review the order, then select **Simulate success**. The order shows a demo receipt and a **Confirmed** delivery event. **Simulate cancellation** releases reserved stock and makes the order eligible for a retry.
 3. Sign in as a seller in a second browser profile. Both ends share one sign-in per browser, so a second tab is not enough. In the admin dashboard, choose **Process orders**, open **Process** on the order's row, and select the highlighted stage. The buyer sees the dated tracker under **Orders**. To move several orders together, select them and use **Move selected paid orders to their next shipping stage**.
-4. As the buyer, use **Ask seller** on a product or order. As the seller, choose **Customer messages** in the admin dashboard, open the conversation, and reply. Replies appear in both windows and stay in the conversation history. The seller can also write first with **Message customer** in an order's **Process** menu.
+4. As the buyer, use **Ask seller** on a product or order. As the seller, choose **Customer messages** in the admin dashboard, open the conversation, and reply. Replies appear in both windows and stay in the conversation history. The seller can also write first with **Message customer** in an order's **Process** menu. **Messages** in the shop and **Customer messages** in the admin panel show a counter for anything unread or unanswered. It updates every 10 seconds on any page.
 
 | Stage | Customer sees | Admin sees |
 |---|---|---|
@@ -68,7 +68,7 @@ If **Stock hold ended** stays in red on an order, the worker is stopped or SSLCO
 
 The customer sees the amount, date, and reason on their order. A refunded order leaves the sales figures and the demand forecast, so an earlier period's total can go down. When a customer pays twice, refunding the extra payment does not change the order.
 
-Recording a refund does not send money. For an SSLCOMMERZ payment, make the refund in the merchant panel first and then enter its reference. The page shows the transaction ID to search for. Sellers can settle payments by default. For staff who should not, leave them out of the Seller group and give them individual permissions without **Can accept and refund payments**.
+For an SSLCOMMERZ payment, the refund is requested from SSLCOMMERZ. It shows **Refund pending** until SSLCOMMERZ reports that the money is back, which the worker checks every 30 minutes. If SSLCOMMERZ refuses, the order shows **Refund not sent** and the customer is not told that the money is back. Staff can then try again, or make the refund in the merchant panel and enter its reference. A simulated payment is refunded at once. Sellers can settle payments by default. For staff who should not, leave them out of the Seller group and give them individual permissions without **Can accept and refund payments**.
 
 ### Order emails
 
@@ -79,6 +79,8 @@ Each email is saved together with the order change, and the `worker` sends it wi
 ### SSLCOMMERZ sandbox
 
 The local default is `PAYMENT_MODE=simulator`. To use hosted sandbox checkout, set `PAYMENT_MODE=sandbox`, `SSL_STORE_ID`, `SSL_STORE_PASSWORD`, and `SSL_CALLBACK_ORIGIN` in the private `.env`. Use your own test-store credentials and an HTTPS callback origin with no path. Forward that HTTPS origin to the callback-only listener at `http://127.0.0.1:8090`. It accepts only the return and IPN paths. Configure the store's IPN URL as `<SSL_CALLBACK_ORIGIN>/payments/ssl/ipn/` and run `docker compose up -d --wait` to apply the environment changes. Use fictional shipping details and SSLCOMMERZ’s sandbox payment methods. [SSLCOMMERZ integration guide](https://developer.sslcommerz.com/doc/v4/index.html)
+
+To try it on one laptop without a tunnel, use `SSL_CALLBACK_ORIGIN=https://localhost`. The buyer's browser carries the result back to the shop. SSLCOMMERZ's server cannot reach the laptop, so there are no IPN notifications. If the buyer closes the browser after paying, the worker finds the payment within about 45 minutes, or choose **Check payment status** on the order. SSLCOMMERZ publishes a shared test store in its [sandbox documentation](https://sandbox.sslcommerz.com/docs). Its test bank page offers **Success**, **Failed**, and **Success with risk**. If SSLCOMMERZ refuses to open a payment, for example because the store ID is wrong, the reason is in the order's payments page and in `docker compose logs web`.
 
 The store checks the transaction reference, BDT amount, and risk status with SSLCOMMERZ before marking an order paid. An uncertain result remains pending or under review. A buyer who has opened the SSLCOMMERZ page gets 15 extra minutes, and the worker asks SSLCOMMERZ about the payment before releasing the stock. If SSLCOMMERZ cannot answer, the stock stays held. A payment that arrives after the release goes to review, where staff accept or refund it. Use **Check payment status** on the order page, or **Check payment with SSLCOMMERZ** in the order's menu in the seller workspace.
 

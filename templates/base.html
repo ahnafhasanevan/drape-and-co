@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="{% static 'css/shop.css' %}">
   <link rel="stylesheet" href="{% static 'css/experience.css' %}">
   <script src="{% static 'js/storefront.js' %}" defer></script>
+  {% if user.is_authenticated %}<script src="{% static 'js/message-badge.js' %}" defer></script>{% endif %}
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -51,7 +52,7 @@
       {% endif %}
       <a href="{% url 'catalog:finder' %}" {% if request.resolver_match.url_name == 'finder' %}aria-current="page"{% endif %}>Lungi Finder</a>
       <a href="{% url 'catalog:store_page' 'contact' %}" {% if page.slug == 'contact' %}aria-current="page"{% endif %}>Contact</a>
-      {% if user.is_authenticated %}<a href="{% url 'messaging:inbox' %}">Messages</a>{% endif %}
+      {% if user.is_authenticated %}<a href="{% url 'messaging:inbox' %}" data-message-badge="{% url 'messaging:unread' %}">Messages{% include "messaging/_counter.html" with count=unread_messages note="unread" only %}</a>{% endif %}
     </nav></div>
   </header>
   {% endblock %}

@@ -5,7 +5,7 @@
   <header class="page-heading">
     <a class="text-link" href="{% url 'orders:history' %}">All orders</a>
     <h1>Order {{ order.reference }}</h1>
-    <p>{{ order.created_at|date:"j M Y, H:i" }} · {{ order.get_payment_state_display }}{% if attempt %} · {{ attempt.get_mode_display }}{% endif %}</p>
+    <p>{{ order.created_at|date:"j M Y, H:i" }} · {{ order.payment_label }}{% if attempt %} · {{ attempt.get_mode_display }}{% endif %}</p>
   </header>
   <div class="commerce-columns">
     <div class="commerce-list">
@@ -21,7 +21,7 @@
         {% elif order.payment_state == 'review' %}
           <p>Shop support is reviewing this payment. They will confirm the order or refund you. Contact the seller for help.</p>
         {% elif order.payment_state == 'refunded' %}
-          <p>{% if order.delivery_state == 'delivered' %}This order was refunded.{% else %}This order was cancelled and refunded.{% endif %}</p>
+          <p>{% if order.delivery_state != 'delivered' %}This order was cancelled{% if refunds_done %} and refunded{% endif %}.{% elif refunds_done %}This order was refunded.{% else %}This order is closed.{% endif %}</p>
         {% elif attempt and not attempt.seconds_left %}
           <p>The time to pay has ended.{% if attempt.mode == 'sandbox' %} If you already paid, check the payment status.{% endif %}</p>
         {% else %}
@@ -45,7 +45,7 @@
           {% endif %}
           <form method="post" action="{% url 'messaging:start' %}">
             {% csrf_token %}<input type="hidden" name="order" value="{{ order.pk }}">
-            <button class="button secondary" type="submit">Ask seller about this order</button>
+            <button class="button{% if not new_reply %} secondary{% endif %}" type="submit">{% if new_reply %}Read the seller’s new message{% else %}Ask seller about this order{% endif %}</button>
           </form>
         </div>
       </section>

@@ -104,6 +104,8 @@ h3 { font-size: clamp(1.4rem, 2.4vw, 1.8rem); }
 .search-icon::after { content: ""; position: absolute; width: 7px; height: 2px; right: -6px; bottom: -4px; background: currentColor; transform: rotate(45deg); }
 .cart-count { display: inline-grid; place-items: center; min-width: 1.55rem; padding: .05rem .32rem; border-radius: 1rem; background: #e7eee7; color: var(--deep); font-size: .8rem; }
 .heart-icon { font-size: 1.3em; line-height: 1; }
+.message-count { display: inline-grid; grid-auto-flow: column; place-items: center; min-width: 1.45rem; margin-left: .35rem; padding: .05rem .4rem; border-radius: 1rem; background: var(--accent); color: var(--paper); font: 600 .78rem/1.5 "DM Sans", Arial, sans-serif; vertical-align: middle; }
+.message-count[hidden] { display: none; }
 
 .welcome { position: relative; }
 .campaign { position: relative; isolation: isolate; overflow: hidden; background: var(--deep); color: var(--paper); }

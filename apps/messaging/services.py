@@ -4,7 +4,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import OuterRef, Subquery
+from django.db.models import Exists, OuterRef, Subquery
 from django.utils import timezone
 
 from .models import Conversation, Message
@@ -38,6 +38,23 @@ def with_latest_message(conversations):
 
 def awaiting_reply(conversations):
     return with_latest_message(conversations).filter(latest_from_shop=False)
+
+
+def with_unread(conversations):
+    """Mark the threads where the shop wrote something the customer has not seen."""
+    return conversations.annotate(unread=Exists(Message.objects.filter(
+        conversation=OuterRef("pk"), from_shop=True, pk__gt=OuterRef("customer_read_id"),
+    )))
+
+
+def unread_by_customer(conversations):
+    return with_unread(conversations).filter(unread=True)
+
+
+def mark_read(conversation, message_id):
+    # update() leaves updated_at alone, so reading a thread does not move it up the inbox.
+    if message_id > conversation.customer_read_id:
+        Conversation.objects.filter(pk=conversation.pk, customer_read_id__lt=message_id).update(customer_read_id=message_id)
 
 
 def order_conversation(order):

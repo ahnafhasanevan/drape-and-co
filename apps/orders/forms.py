@@ -31,8 +31,9 @@ class RefundForm(forms.Form):
     seen = forms.CharField(widget=forms.HiddenInput)
     amount = forms.DecimalField(label="Amount refunded (৳)", min_value=Decimal("0.01"), max_digits=18, decimal_places=2)
     reference = forms.CharField(
-        label="SSLCOMMERZ refund reference", max_length=80,
-        help_text="Copy it from the merchant panel after you make the refund.",
+        label="Refund reference", max_length=80, required=False,
+        help_text="Leave this empty to refund through SSLCOMMERZ now. "
+                  "Fill it in only if you already made the refund in the merchant panel.",
     )
     restock = forms.BooleanField(label="Put the items back on sale", required=False)
     reason = forms.CharField(max_length=200, help_text="The customer sees this on their order and in an email.")

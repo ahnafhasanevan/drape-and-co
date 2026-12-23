@@ -10,9 +10,10 @@ from django.views.decorators.http import require_POST
 
 from apps.messaging.services import serves_inbox
 from apps.payments.gateway import GatewayUnavailable, reconcile_attempt
+from apps.payments.refunds import record_reference, send_refund
 
 from .forms import RefundForm
-from .models import DeliveryEvent, DeliveryState, Order, OrderEmail, OrderLine, PaymentAttempt, PaymentState
+from .models import DeliveryEvent, DeliveryState, Order, OrderEmail, OrderLine, PaymentAttempt, PaymentState, Refund
 from .services import (
     RETRYABLE, SETTLED, SettlementError, acceptance_problem, accept_payment, advance_delivery, payment_review_orders,
     refund_payment,
@@ -165,7 +166,7 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
         ]
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("payment_attempts")
+        return super().get_queryset(request).prefetch_related("payment_attempts__refund")
 
     def get_list_display(self, request):
         # The menu depends on the viewer's permissions and returns to the current filters,
@@ -186,7 +187,9 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
 
     @staticmethod
     def needs_settlement(order):
-        return any(attempt.state == PaymentState.REVIEW for attempt in order.payment_attempts.all())
+        return order.unsent_refund is not None or any(
+            attempt.state == PaymentState.REVIEW for attempt in order.payment_attempts.all()
+        )
 
     @admin.display(description="Shipping stage", ordering="delivery_state")
     def shipping_stage(self, order):
@@ -270,6 +273,28 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
             return self._processed(request, reference, "SSLCOMMERZ could not check this payment.", messages.WARNING)
         return self._processed(request, reference, "Payment checked with SSLCOMMERZ.", messages.SUCCESS)
 
+    def tell_refund(self, request, refund):
+        if refund.state == Refund.State.FAILED:
+            self.message_user(request, f"The refund of ৳{refund.amount} was not sent. {refund.note}", messages.ERROR)
+        elif refund.state == Refund.State.DONE:
+            self.message_user(request, f"Refund of ৳{refund.amount} recorded.", messages.SUCCESS)
+        else:
+            self.message_user(request, f"SSLCOMMERZ accepted the refund of ৳{refund.amount}.", messages.SUCCESS)
+
+    def finish_refund(self, request, attempt):
+        """Try a refused refund again, or close one that staff made in the merchant panel."""
+        refund = getattr(attempt, "refund", None)
+        if refund is None or refund.state != Refund.State.FAILED:
+            raise SettlementError("This refund changed after you opened the page. Check it again.")
+        if request.POST.get("decision") == "resend":
+            refund = send_refund(refund)
+        else:
+            reference = request.POST.get("reference", "").strip()
+            if not 1 <= len(reference) <= 80:
+                raise SettlementError("Enter the refund reference from the merchant panel.")
+            refund = record_reference(refund, reference)
+        self.tell_refund(request, refund)
+
     def settlement_view(self, request, reference):
         """Show an order's payments. Staff with permission accept or refund each one here."""
         order = get_object_or_404(Order.objects.select_related("customer"), pk=reference)
@@ -289,10 +314,15 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
                     accept_payment(attempt, request.user)
                     self.message_user(request, f"Payment accepted. {order} is confirmed.", messages.SUCCESS)
                     return redirect(request.path)
+                if request.POST.get("decision") in ("resend", "reference"):
+                    self.finish_refund(request, attempt)
+                    return redirect(request.path)
                 failed_form = RefundForm(request.POST, attempt=attempt, order=order)
                 if failed_form.is_valid():
                     refund = refund_payment(attempt, request.user, **failed_form.cleaned_data)
-                    self.message_user(request, f"Refund of ৳{refund.amount} recorded.", messages.SUCCESS)
+                    if refund.state == Refund.State.WAITING:
+                        refund = send_refund(refund)
+                    self.tell_refund(request, refund)
                     return redirect(request.path)
             except SettlementError as error:
                 self.message_user(request, str(error), messages.ERROR)
@@ -310,7 +340,7 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
         return render(request, "admin/orders/order/payments.html", {
             **self.admin_site.each_context(request), "title": f"Payments for {order}", "opts": self.opts,
             "media": self.media, "order": order, "cards": cards, "stage_label": self.delivery_stage(order),
-            "stock_held": order.stock_holds.exists(),
+            "stock_held": order.stock_holds.exists(), "can_settle": can_settle,
         })
 
     @admin.action(description="Move selected paid orders to their next shipping stage", permissions=["change"])

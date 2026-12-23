@@ -147,3 +147,56 @@ class ConversationTests(TransactionTestCase):
         # The buyer's own button continues the same thread.
         buyer_browser.post(reverse("messaging:start"), {"order": order.pk}, secure=True)
         self.assertEqual(Conversation.objects.count(), 1)
+
+    def test_each_end_is_told_about_messages_it_has_not_read(self):
+        call_command("seed_demo", stdout=StringIO())
+        users = get_user_model().objects
+        buyer = users.create_user("buyer", "buyer@example.test")
+        stranger = users.create_user("stranger", "stranger@example.test")
+        seller = users.create_user("support", "support@example.test")
+        call_command("setup_shop_roles", seller="support", stdout=StringIO())
+        order = Order.objects.create(
+            customer=buyer, checkout_key=uuid4(), recipient="Buyer", phone="01700000000", address="House 1",
+            city="Dhaka", postcode="1205", subtotal=750, delivery_fee=60, total=810,
+        )
+        buyer_browser, staff_browser, stranger_browser = Client(), Client(), Client()
+        for browser, user in ((buyer_browser, buyer), (staff_browser, seller), (stranger_browser, stranger)):
+            browser.force_login(user)
+        unread, waiting = reverse("messaging:unread"), reverse("admin:messaging_conversation_waiting")
+
+        def count(browser, url):
+            return browser.get(url, secure=True).json()["count"]
+
+        thread = buyer_browser.post(reverse("messaging:start"), {"order": order.pk}, secure=True).url
+        conversation = Conversation.objects.get()
+        admin_thread = reverse("admin:messaging_conversation_change", args=[conversation.pk])
+        buyer_browser.post(reverse("messaging:send", args=[conversation.pk]), {
+            "client_id": uuid4(), "body": "Can you gift wrap it?",
+        }, secure=True)
+        self.assertEqual((count(buyer_browser, unread), count(staff_browser, waiting)), (0, 1))
+        orders_page = staff_browser.get(reverse("admin:orders_order_changelist"), secure=True)
+        self.assertContains(orders_page, "<span>1</span><span class=\"visually-hidden\"> to answer</span>")
+
+        staff_browser.post(admin_thread, {"client_id": uuid4(), "body": "Yes, for free."}, secure=True)
+        self.assertEqual((count(buyer_browser, unread), count(staff_browser, waiting)), (1, 0))
+        self.assertEqual(count(stranger_browser, unread), 0)
+        self.assertContains(buyer_browser.get(order.get_absolute_url(), secure=True), "Read the seller’s new message")
+        self.assertContains(buyer_browser.get(reverse("messaging:inbox"), secure=True), ">New</span>")
+        # Staff reading the thread, or a chat in a background tab, does not count as the customer reading it.
+        updates = reverse("messaging:updates", args=[conversation.pk])
+        staff_browser.get(admin_thread, secure=True)
+        buyer_browser.get(updates, {"after": 0}, secure=True)
+        self.assertEqual(count(buyer_browser, unread), 1)
+        buyer_browser.get(updates, {"after": 0, "seen": 1}, secure=True)
+        self.assertEqual(count(buyer_browser, unread), 0)
+        self.assertContains(buyer_browser.get(order.get_absolute_url(), secure=True), "Ask seller about this order")
+
+        # A made-up cursor must not hide messages that are still to come.
+        buyer_browser.get(updates, {"after": 2 ** 62, "seen": 1}, secure=True)
+        staff_browser.post(admin_thread, {"client_id": uuid4(), "body": "It is packed."}, secure=True)
+        self.assertEqual(count(buyer_browser, unread), 1)
+        buyer_browser.get(thread, secure=True)
+        self.assertEqual(count(buyer_browser, unread), 0)
+
+        self.assertEqual(buyer_browser.get(waiting, secure=True).status_code, 302)
+        self.assertEqual(Client().get(unread, secure=True).status_code, 302)

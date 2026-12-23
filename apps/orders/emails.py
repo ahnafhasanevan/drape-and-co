@@ -14,7 +14,7 @@ from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 
-from .models import OrderEmail, PaymentAttempt, PaymentState
+from .models import OrderEmail, PaymentAttempt, PaymentState, Refund
 from .stages import STAGES, stage_number, stage_steps
 
 
@@ -82,8 +82,10 @@ def _content(email):
         refund = attempt.refund
         cancelled = order.payment_state == PaymentState.REFUNDED
         content |= {
-            "subject": f"Refund for order {order.reference}", "heading": f"৳{refund.amount:.2f} refunded",
-            "text": ("This order is now closed." if cancelled else "This refund does not change the order itself."),
+            "subject": f"Refund for order {order.reference}",
+            "heading": f"৳{refund.amount:.2f} " + ("refunded" if refund.state == Refund.State.DONE else "is on its way back"),
+            "text": ("" if refund.state == Refund.State.DONE else "SSLCOMMERZ is processing your refund. ")
+            + ("This order is now closed." if cancelled else "This refund does not change the order itself."),
             "reason": refund.reason,
         }
     content["simulated"] = order.payment_attempts.filter(mode=PaymentAttempt.Mode.SIMULATOR).exists()

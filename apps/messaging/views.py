@@ -2,7 +2,7 @@
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_safe
@@ -11,7 +11,9 @@ from apps.catalog.models import Product
 from apps.orders.models import Order
 
 from .models import Conversation
-from .services import order_conversation, own_conversations, serves_inbox, with_latest_message
+from .services import (
+    order_conversation, own_conversations, serves_inbox, unread_by_customer, with_latest_message, with_unread,
+)
 from .threads import blank_form, submit_message, thread_context, updates_response
 
 
@@ -27,9 +29,16 @@ def _render_thread(request, conversation, form):
 @never_cache
 @require_safe
 def inbox(request):
-    conversations = with_latest_message(own_conversations(request.user))
+    conversations = with_unread(with_latest_message(own_conversations(request.user)))
     page = Paginator(conversations, 20).get_page(request.GET.get("page"))
     return render(request, "messaging/inbox.html", {"page_obj": page, "serves_inbox": serves_inbox(request.user)})
+
+
+@login_required
+@never_cache
+@require_safe
+def unread(request):
+    return JsonResponse({"count": unread_by_customer(own_conversations(request.user)).count()})
 
 
 @login_required

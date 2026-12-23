@@ -5,7 +5,7 @@ from django import forms
 from django.http import Http404, JsonResponse
 from django.utils import timezone
 
-from .services import SendLimit, append_message
+from .services import SendLimit, append_message, mark_read
 
 
 PAGE_SIZE = 40
@@ -51,6 +51,8 @@ def thread_context(request, conversation, form, *, shop_side):
         history = history.filter(pk__lt=before)
     newest = list(history[:PAGE_SIZE + 1])
     entries = [_entry(message, conversation, request.user, shop_side) for message in newest[:PAGE_SIZE][::-1]]
+    if entries and before is None and not shop_side:
+        mark_read(conversation, newest[0].pk)
     return {
         "conversation": conversation, "entries": entries, "form": form,
         "before": before, "older": entries[0]["id"] if len(newest) > PAGE_SIZE else None,
@@ -60,6 +62,14 @@ def thread_context(request, conversation, form, *, shop_side):
 def updates_response(request, conversation, *, shop_side):
     after = _cursor(request, "after") or 0
     messages = list(conversation.messages.select_related("sender").filter(pk__gt=after)[:PAGE_SIZE + 1])
+    # A chat left open in a background tab receives messages that nobody has read yet.
+    if not shop_side and request.GET.get("seen") == "1":
+        if messages:
+            mark_read(conversation, messages[:PAGE_SIZE][-1].pk)
+        elif after > conversation.customer_read_id:
+            # The cursor comes from the browser, so only a message that exists counts.
+            shown = conversation.messages.filter(pk__lte=after).order_by("-pk").first()
+            mark_read(conversation, shown.pk if shown else 0)
     return JsonResponse({
         "entries": [_entry(message, conversation, request.user, shop_side) for message in messages[:PAGE_SIZE]],
         "more": len(messages) > PAGE_SIZE,

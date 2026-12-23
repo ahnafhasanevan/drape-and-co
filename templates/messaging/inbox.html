@@ -16,7 +16,7 @@
       {% for thread in page_obj %}
         <li class="commerce-panel list-row">
           <div class="thread-summary">
-            <h2><a href="{{ thread.get_absolute_url }}">{{ thread.subject }}</a></h2>
+            <h2><a href="{{ thread.get_absolute_url }}">{{ thread.subject }}</a>{% if thread.unread %} <span class="message-count">New</span>{% endif %}</h2>
             <p>{% if thread.latest_from_shop %}<strong>Shop support:</strong>{% else %}You:{% endif %} {{ thread.latest_body|truncatechars:110 }}</p>
           </div>
           <time datetime="{{ thread.updated_at|date:'c' }}">{{ thread.updated_at|date:"j M Y, H:i" }}</time>

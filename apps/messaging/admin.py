@@ -3,7 +3,7 @@ from uuid import UUID
 
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.urls import NoReverseMatch, path, reverse
@@ -16,7 +16,7 @@ from django.views.decorators.http import require_POST, require_safe
 from apps.orders.models import Order
 
 from .models import Conversation
-from .services import order_conversation, serves_inbox, with_latest_message
+from .services import awaiting_reply, order_conversation, serves_inbox, with_latest_message
 from .threads import blank_form, submit_message, thread_context, updates_response
 
 
@@ -65,6 +65,7 @@ class ConversationAdmin(admin.ModelAdmin):
     def get_urls(self):
         view = self.admin_site.admin_view
         return [
+            path("waiting/", view(self.waiting_view), name="messaging_conversation_waiting"),
             path("order/<uuid:reference>/", view(self.order_view), name="messaging_conversation_order"),
             path("<uuid:reference>/updates/", view(self.updates_view), name="messaging_conversation_updates"),
             *super().get_urls(),
@@ -122,6 +123,12 @@ class ConversationAdmin(admin.ModelAdmin):
     @method_decorator([never_cache, require_safe])
     def updates_view(self, request, reference):
         return updates_response(request, self._conversation(request, reference), shop_side=True)
+
+    @method_decorator([never_cache, require_safe])
+    def waiting_view(self, request):
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        return JsonResponse({"count": awaiting_reply(Conversation.objects.all()).count()})
 
     @method_decorator(require_POST)
     def order_view(self, request, reference):

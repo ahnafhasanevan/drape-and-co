@@ -11,6 +11,8 @@ class Conversation(models.Model):
     topic_key = models.CharField(max_length=50)
     subject = models.CharField(max_length=140)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
+    # The newest message the customer has had on screen. Later shop messages count as unread.
+    customer_read_id = models.BigIntegerField(default=0, editable=False)
 
     class Meta:
         verbose_name = "customer conversation"

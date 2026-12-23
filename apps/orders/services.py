@@ -23,7 +23,8 @@ SETTLED = (PaymentState.PAID, PaymentState.REFUNDED)
 
 def payment_review_orders(orders):
     flagged_attempts = PaymentAttempt.objects.filter(order_id=OuterRef("pk"), state=PaymentState.REVIEW)
-    return orders.filter(Q(payment_state=PaymentState.REVIEW) | Exists(flagged_attempts))
+    unsent_refunds = Refund.objects.filter(attempt__order_id=OuterRef("pk"), state=Refund.State.FAILED)
+    return orders.filter(Q(payment_state=PaymentState.REVIEW) | Exists(flagged_attempts) | Exists(unsent_refunds))
 
 
 def _reserve_stock(order, variants_and_quantities):
@@ -165,6 +166,7 @@ def record_payment(attempt, result, evidence=None):
         if result == PaymentState.EXPIRED and attempt.state != PaymentState.PENDING:
             return
         attempt.state = result
+        attempt.review_note = note or attempt.review_note
         attempt.save()
         _settle_unsold(order, result)
         if order.payment_state == result:
@@ -231,7 +233,10 @@ def accept_payment(attempt, actor):
 
 @transaction.atomic
 def refund_payment(attempt, actor, *, seen, amount, reason, reference="", restock=False):
-    """Record returned money. Refunding a paid order also cancels it.
+    """Decide to return a payment. Refunding a paid order also cancels it.
+
+    With a `reference`, or for a simulated payment, the money is already back. Otherwise the
+    refund waits, and payments.refunds.send_refund asks SSLCOMMERZ for it after this commits.
 
     `seen` is the state on the page that staff acted on. It stops a stale page from
     cancelling an order that a colleague has just accepted.
@@ -240,13 +245,18 @@ def refund_payment(attempt, actor, *, seen, amount, reason, reference="", restoc
     order, attempt = _lock_payment(attempt)
     if attempt.state not in (PaymentState.REVIEW, PaymentState.PAID) or attempt.state != seen:
         raise SettlementError("This payment changed after you opened the page. Check it again.")
-    if attempt.mode == PaymentAttempt.Mode.SANDBOX and not reference:
-        raise SettlementError("Refund the payment in SSLCOMMERZ first, then enter its refund reference.")
+    done = bool(reference) or attempt.mode != PaymentAttempt.Mode.SANDBOX
+    if not done and not attempt.gateway_reference:
+        raise SettlementError(
+            "This payment has no bank reference, so SSLCOMMERZ cannot refund it from here. "
+            "Refund it in the merchant panel, then enter the refund reference."
+        )
     sold = attempt.state == PaymentState.PAID
     attempt.state = PaymentState.REFUNDED
     attempt.save(update_fields=["state"])
     refund = Refund.objects.create(
         attempt=attempt, actor=actor, amount=amount, reason=reason, reference=reference, restocked=sold and restock,
+        state=Refund.State.DONE if done else Refund.State.WAITING,
     )
     if sold:
         if restock:
@@ -259,7 +269,8 @@ def refund_payment(attempt, actor, *, seen, amount, reason, reference="", restoc
         order.save(update_fields=["payment_state"])
     elif order.payment_state == PaymentState.REVIEW:
         _settle_unsold(order, PaymentState.REFUNDED)
-    queue_email(order, OrderEmail.Kind.REFUNDED, attempt)
+    if done:
+        queue_email(order, OrderEmail.Kind.REFUNDED, attempt)
     return refund
 
 
