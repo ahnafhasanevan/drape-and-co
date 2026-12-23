@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
@@ -37,8 +38,17 @@ def _reserve_stock(order, variants_and_quantities):
     StockHold.objects.bulk_create(holds)
 
 
+def _require_customer(customer_id):
+    # Check the current role inside the reservation transaction. A promotion
+    # may have happened since the checkout page (or the request) was opened.
+    customer = get_user_model().objects.select_for_update().get(pk=customer_id)
+    if not customer.is_customer:
+        raise PermissionDenied("Only customer accounts can place orders.")
+
+
 @transaction.atomic
 def place_order(customer, cart, shipping, checkout_key, fingerprint, mode):
+    _require_customer(customer.pk)
     cart = Cart.objects.select_for_update().get(pk=cart.pk, customer=customer)
     existing = Order.objects.filter(customer=customer, checkout_key=checkout_key).first()
     if existing:
@@ -73,6 +83,7 @@ def place_order(customer, cart, shipping, checkout_key, fingerprint, mode):
 @transaction.atomic
 def retry_order(order, mode):
     order = Order.objects.select_for_update().get(pk=order.pk)
+    _require_customer(order.customer_id)
     previous = order.payment_attempts.first()
     if order.payment_state not in RETRYABLE or previous.mode != mode:
         return

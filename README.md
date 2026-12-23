@@ -40,7 +40,7 @@ The [welcome landing](http://127.0.0.1:8080/) has three model scenes with an **A
 
 1. Open the HTTPS storefront. Add two ৳750 indigo variants to the cart and check the **৳1,560** total, including ৳60 delivery. Sign in or create a customer account at checkout to keep the guest cart.
 2. Enter a fictional address and Bangladesh mobile number, review the order, then select **Simulate success**. The order shows a demo receipt and a **Confirmed** delivery event. **Simulate cancellation** releases reserved stock and makes the order eligible for a retry.
-3. Sign in as a seller in a second browser profile. Both ends share one sign-in per browser, so a second tab is not enough. In the admin dashboard, choose **Process orders**, open **Process** on the order's row, and select the highlighted stage. The buyer sees the dated tracker under **Orders**. To move several orders together, select them and use **Move selected paid orders to their next shipping stage**.
+3. Open **Admin sign in** in a second tab of the same browser and sign in as a seller. In the admin dashboard, choose **Process orders**, open **Process** on the order's row, and select the highlighted stage. The buyer sees the dated tracker under **Orders**. To move several orders together, select them and use **Move selected paid orders to their next shipping stage**.
 4. As the buyer, use **Ask seller** on a product or order. As the seller, choose **Customer messages** in the admin dashboard, open the conversation, and reply. Replies appear in both windows and stay in the conversation history. The seller can also write first with **Message customer** in an order's **Process** menu. **Messages** in the shop and **Customer messages** in the admin panel show a counter for anything unread or unanswered. It updates every 10 seconds on any page.
 
 | Stage | Customer sees | Admin sees |
@@ -85,6 +85,8 @@ To try it on one laptop without a tunnel, use `SSL_CALLBACK_ORIGIN=https://local
 The store checks the transaction reference, BDT amount, and risk status with SSLCOMMERZ before marking an order paid. An uncertain result remains pending or under review. A buyer who has opened the SSLCOMMERZ page gets 15 extra minutes, and the worker asks SSLCOMMERZ about the payment before releasing the stock. If SSLCOMMERZ cannot answer, the stock stays held. A payment that arrives after the release goes to review, where staff accept or refund it. Use **Check payment status** on the order page, or **Check payment with SSLCOMMERZ** in the order's menu in the seller workspace.
 
 ## Admin dashboard
+
+Staff and superusers cannot shop with their admin accounts. Choose **View storefront** to open a new tab as a guest or as the customer already signed in there. Use a separate customer account to check out. Signing in or out on one side leaves the other side and its cart or conversations alone. All storefront tabs share the same customer sign-in, and all admin tabs share the same staff sign-in.
 
 Use **Admin sign in** in the top right of the welcome page with a staff account. The [admin dashboard](https://localhost/admin/) links to product, stock, order, and storefront management. Use **Add product** to create a product and its first variant. Use **Stock and pricing** to edit a variant, including its on-hand quantity, price, photos, and try-on swatch. In **Products**, the archive and restore actions control whether shoppers can buy the item.
 

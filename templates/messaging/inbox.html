@@ -8,9 +8,6 @@
       {% csrf_token %}<button class="button secondary" type="submit">Contact shop support</button>
     </form>
   </header>
-  {% if serves_inbox %}
-    <p class="notice staff-inbox-note">These are your own questions as a shopper. <a href="{% url 'admin:messaging_conversation_changelist' %}">Answer customers in the admin panel</a></p>
-  {% endif %}
   {% if page_obj.object_list %}
     <ul class="commerce-list">
       {% for thread in page_obj %}

@@ -7,11 +7,9 @@
       {% include 'catalog/_wordmark.html' with brand_route='catalog:landing' brand_label='Drape and Co. welcome' %}
       <nav class="arrival-header-actions" aria-label="Store access">
         <a class="text-link" href="{% url 'catalog:home' %}">Storefront</a>
-        {% if user.is_staff %}
-          <a class="button secondary arrival-admin-link" href="{% url 'admin:index' %}">Admin dashboard</a>
-        {% else %}
-          <a class="button secondary arrival-admin-link" href="{% url 'admin:login' %}">Admin sign in</a>
-        {% endif %}
+        <a class="button secondary arrival-admin-link"
+           {% if request.is_secure %}data-admin-status="{% url 'admin:session_status' %}"{% endif %}
+           href="{% url 'admin:login' %}">Admin sign in</a>
       </nav>
     </div>
   </header>

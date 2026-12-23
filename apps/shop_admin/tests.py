@@ -11,6 +11,7 @@ from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from apps.accounts.roles import setup_seller_group
+from apps.accounts.testing import force_admin_login
 from apps.catalog.models import Category, Product, Variant
 from apps.orders.models import (
     DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttempt, PaymentState, SamplePurchase, SamplePurchaseLine,
@@ -51,7 +52,7 @@ class DashboardTests(TestCase):
         self.assertRedirects(self.client.get(index), f"{login}?next={index}", fetch_redirect_response=False)
         self.client.force_login(self.customer)
         self.assertEqual(self.client.get(index).status_code, 302)
-        self.client.force_login(self.limited)
+        force_admin_login(self.client, self.limited)
         restricted = self.client.get(index, {"source": "demo"})
         self.assertIsNone(restricted.context["stock"])
         self.assertIsNone(restricted.context["sales"])
@@ -62,7 +63,7 @@ class DashboardTests(TestCase):
         index = reverse("admin:index")
         login = reverse("admin:login")
         browser = Client(enforce_csrf_checks=True)
-        token = browser.get(login, secure=True).cookies["csrftoken"].value
+        token = str(browser.get(login, secure=True).context["csrf_token"])
         password = "Dashboard-Test-Only-474!"
         self.customer.set_password(password)
         self.customer.save(update_fields=["password"])
@@ -86,7 +87,7 @@ class DashboardTests(TestCase):
         self.assertContains(browser.get(index, secure=True), "Admin dashboard")
 
     def test_demo_is_separate_from_orders_and_restock_filters_change_the_result(self):
-        self.client.force_login(self.seller)
+        force_admin_login(self.client, self.seller)
         url = reverse("admin:index")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -148,7 +149,7 @@ class DashboardTests(TestCase):
             PaymentAttempt.objects.create(order=order, mode=PaymentAttempt.Mode.SANDBOX, state=PaymentState.REVIEW)
         self.make_order(PaymentState.PENDING)
         self.make_order(PaymentState.PAID)  # no confirmation event
-        self.client.force_login(self.seller)
+        force_admin_login(self.client, self.seller)
         with patch("apps.shop_admin.site.timezone.localdate", return_value=today):
             response = self.client.get(reverse("admin:index"), {"period": "day"})
             self.assertEqual(response.context["filters"]["source"], "recorded")
@@ -179,7 +180,7 @@ class DashboardTests(TestCase):
                 sku=variant.sku, price=variant.price, quantity=quantity,
             )
 
-        self.client.force_login(self.seller)
+        force_admin_login(self.client, self.seller)
         with patch("apps.shop_admin.site.timezone.localdate", return_value=today):
             response = self.client.get(reverse("admin:index"), {"source": "recorded"})
         plan = response.context["plan"]
@@ -190,7 +191,7 @@ class DashboardTests(TestCase):
         self.assertEqual((row["variant"].sku, row["target"], row["reorder"]), (variant.sku, 6, 4))
 
     def test_seller_adds_product_edits_stock_and_archives_with_existing_admin_forms(self):
-        self.client.force_login(self.seller)
+        force_admin_login(self.client, self.seller)
         category = Category.objects.get(slug="plains")
         fields = {
             "name": "Admin Test Lungi", "slug": "admin-test", "category": category.pk, "description": "Test cloth",
@@ -239,7 +240,7 @@ class DashboardTests(TestCase):
         DeliveryEvent.objects.filter(pk=event.pk).update(created_at=datetime(2026, 12, 10, 6, tzinfo=utc_timezone.utc))
         OrderLine.objects.create(order=order, variant=variant, product_name="Lungi", variant_label="Indigo",
                                  sku=variant.sku, price=400, quantity=2)
-        self.client.force_login(self.seller)
+        force_admin_login(self.client, self.seller)
 
         def others():
             models = [model for model in apps.get_models() if model.__name__ not in (

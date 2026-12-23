@@ -12,7 +12,7 @@ from apps.orders.models import Order
 
 from .models import Conversation
 from .services import (
-    order_conversation, own_conversations, serves_inbox, unread_by_customer, with_latest_message, with_unread,
+    order_conversation, own_conversations, unread_by_customer, with_latest_message, with_unread,
 )
 from .threads import blank_form, submit_message, thread_context, updates_response
 
@@ -31,7 +31,7 @@ def _render_thread(request, conversation, form):
 def inbox(request):
     conversations = with_unread(with_latest_message(own_conversations(request.user)))
     page = Paginator(conversations, 20).get_page(request.GET.get("page"))
-    return render(request, "messaging/inbox.html", {"page_obj": page, "serves_inbox": serves_inbox(request.user)})
+    return render(request, "messaging/inbox.html", {"page_obj": page})
 
 
 @login_required
@@ -70,9 +70,6 @@ def start(request):
 @never_cache
 @require_safe
 def thread(request, reference):
-    if serves_inbox(request.user) and not own_conversations(request.user).filter(pk=reference).exists():
-        # Older bookmarks opened customer threads here.
-        return redirect("admin:messaging_conversation_change", reference)
     return _render_thread(request, _conversation(request, reference), blank_form())
 
 

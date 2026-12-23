@@ -15,17 +15,9 @@ def serves_inbox(user):
 
 
 def own_conversations(user):
-    """The customer end. Staff see only what they asked as shoppers."""
-    if not user.is_authenticated or not user.is_active:
+    if not user.is_authenticated or not user.is_customer:
         return Conversation.objects.none()
     return Conversation.objects.filter(customer=user)
-
-
-def visible_conversations(user):
-    """Every thread the user may follow live, from either end."""
-    if user.is_authenticated and serves_inbox(user):
-        return Conversation.objects.all()
-    return own_conversations(user)
 
 
 def with_latest_message(conversations):

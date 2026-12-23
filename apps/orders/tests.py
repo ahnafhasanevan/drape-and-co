@@ -2,21 +2,25 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
+from secrets import token_urlsafe
 from smtplib import SMTPRecipientsRefused, SMTPServerDisconnected
 from threading import Barrier
 from unittest.mock import patch
 from urllib.parse import urlencode
 from uuid import uuid4
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core import mail
+from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
 from django.db import close_old_connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.testing import force_admin_login
 from apps.cart.models import Cart, CartItem
 from apps.cart.services import CartError, quote_cart
 from apps.catalog.models import Variant
@@ -103,6 +107,105 @@ class ShoppingTests(TestCase):
         self.assertFalse(CartItem.objects.filter(cart__customer=self.customer).exists())
         self.assertEqual(self.client.get(reverse("catalog:home"), secure=True).context["cart_quantity"], 0)
 
+    def test_admin_and_customer_can_use_two_tabs_with_independent_logins_and_forms(self):
+        # One cookie jar and real login forms, with POSTs from both tabs interleaved.
+        browser = Client(enforce_csrf_checks=True)
+        password = token_urlsafe(24)
+        for user in (self.seller, self.customer):
+            user.set_password(password)
+            user.save(update_fields=["password"])
+
+        def token(page):
+            return str(page.context["csrf_token"])
+
+        def post(url, csrf, **fields):
+            return browser.post(url, {"csrfmiddlewaretoken": csrf, **fields}, secure=True,
+                                HTTP_ORIGIN="https://testserver")
+
+        def sign_in(route, user):
+            url = reverse(route)
+            form = browser.get(url, secure=True)
+            return post(url, token(form), username=user.username, password=password, next=form.context["next"])
+
+        admin = reverse("admin:index")
+        profile = reverse("accounts:profile")
+        status = reverse("admin:session_status")
+        welcome = browser.get(reverse("catalog:landing"), secure=True)
+        self.assertContains(welcome, f'data-admin-status="{status}"')
+        self.assertEqual(browser.get(status, secure=True).json(), {"signed_in": False})
+        logged_in = sign_in("admin:login", self.seller)
+        self.assertRedirects(logged_in, admin, fetch_redirect_response=False)
+        cookie = logged_in.cookies[settings.ADMIN_SESSION_COOKIE_NAME]
+        self.assertEqual(cookie["path"], "/admin/")
+        self.assertTrue(cookie["secure"] and cookie["httponly"])
+        self.assertNotIn(settings.SESSION_COOKIE_NAME, logged_in.cookies)
+        dashboard = browser.get(admin, secure=True)
+        self.assertContains(dashboard, f'href="{reverse("catalog:home")}" target="_blank"')
+        self.assertEqual(browser.get(status, secure=True).json(), {"signed_in": True})
+        self.assertEqual(dashboard.wsgi_request.user, self.seller)
+        admin_token = token(dashboard)
+        self.assertRedirects(browser.get(reverse("admin:login"), secure=True), admin, fetch_redirect_response=False)
+        self.assertTrue(browser.get(reverse("catalog:home"), secure=True).wsgi_request.user.is_anonymous)
+        product = browser.get(reverse("catalog:detail", args=["indigo-check"]), secure=True)
+        self.assertEqual(post(reverse("cart:add"), token(product), sku="DRP-001-IND", quantity=1).status_code, 302)
+        self.assertEqual(browser.get(reverse("checkout:shipping"), secure=True).status_code, 302)
+        self.assertContains(sign_in("accounts:login", self.seller), "Staff accounts")
+        self.assertFalse(Cart.objects.filter(customer=self.seller).exists())
+        self.assertEqual(Cart.objects.get(customer__isnull=True).items.count(), 1)
+
+        self.assertRedirects(sign_in("accounts:login", self.customer), profile, fetch_redirect_response=False)
+        self.assertEqual(browser.get(admin, secure=True).wsgi_request.user, self.seller)
+        shipping = browser.get(reverse("checkout:shipping"), secure=True)
+        self.assertEqual(shipping.wsgi_request.user, self.customer)
+        self.assertEqual(post(reverse("checkout:review"), admin_token, **SHIPPING).status_code, 403)
+        review = post(reverse("checkout:review"), token(shipping), **SHIPPING)
+        self.assertEqual(post(reverse("admin:logout"), admin_token).status_code, 200)
+        self.assertEqual(browser.get(admin, secure=True).status_code, 302)
+        self.assertEqual(browser.get(status, secure=True).json(), {"signed_in": False})
+        self.assertEqual(sign_in("admin:login", self.seller).status_code, 302)
+        # The review was rendered before admin logout and login. It is still valid.
+        pay = post(reverse("checkout:pay"), token(review), key=review.context["draft"]["key"])
+        self.assertEqual(post(pay.url, token(browser.get(pay.url, secure=True)), outcome="success").status_code, 302)
+        order = Order.objects.get()
+        self.assertEqual((order.customer, order.payment_state), (self.customer, PaymentState.PAID))
+        self.assertEqual(post(reverse("accounts:logout"), token(browser.get(profile, secure=True))).status_code, 302)
+        self.assertEqual(browser.get(profile, secure=True).status_code, 302)
+        self.assertEqual(browser.get(admin, secure=True).wsgi_request.user, self.seller)
+
+    def test_staff_cannot_place_orders_or_retry_payment_even_outside_the_views(self):
+        owner = get_user_model().objects.create_superuser("owner", "owner@example.test")
+        for user in (self.seller, owner):
+            cart = Cart.objects.create(customer=user)
+            CartItem.objects.create(cart=cart, variant=Variant.objects.get(sku="DRP-001-IND"), quantity=1)
+            with self.assertRaises(PermissionDenied):
+                place_order(user, cart, SHIPPING, uuid4(), quote_cart(cart).fingerprint, "simulator")
+        self.assertFalse(Order.objects.exists())
+        self.assertFalse(PaymentAttempt.objects.exists())
+        self.assert_stock(12, 0)
+        order, payment, _ = self.place()
+        self.client.post(payment.url, {"outcome": "cancel"}, secure=True)
+        get_user_model().objects.filter(pk=self.customer.pk).update(is_staff=True)
+        with self.assertRaises(PermissionDenied):
+            retry_order(order, "simulator")
+        self.assertEqual(order.payment_attempts.count(), 1)
+        self.assert_stock(12, 0)
+
+    def test_promoting_a_customer_blocks_their_pending_checkout_and_payment(self):
+        self.client.force_login(self.customer)
+        review = self.review()
+        get_user_model().objects.filter(pk=self.customer.pk).update(is_staff=True)
+        pay = self.client.post(reverse("checkout:pay"), {"key": review.context["draft"]["key"]}, secure=True)
+        self.assertEqual(pay.status_code, 403)
+        self.assertFalse(Order.objects.exists())
+        self.assert_stock(12, 0)
+        get_user_model().objects.filter(pk=self.customer.pk).update(is_staff=False)
+        order, payment, _ = self.place()
+        get_user_model().objects.filter(pk=self.customer.pk).update(is_staff=True)
+        attempt = self.client.post(payment.url, {"outcome": "success"}, secure=True)
+        self.assertEqual(attempt.status_code, 403)
+        order.refresh_from_db()
+        self.assertEqual(order.payment_state, PaymentState.PENDING)
+
     def test_cart_can_only_update_owned_items(self):
         self.client.force_login(self.other)
         self.add()
@@ -160,7 +263,7 @@ class ShoppingTests(TestCase):
         stage_url = reverse("admin:orders_order_stage", args=[order.pk])
         orders_url = reverse("admin:orders_order_changelist")
         staff = Client()
-        staff.force_login(self.seller)
+        force_admin_login(staff, self.seller)
         unpaid = staff.post(stage_url, {"stage": "packed"}, secure=True, HTTP_ACCEPT="application/json").json()
         self.assertFalse(unpaid["ok"])
         self.assertNotIn('name="stage"', unpaid["cells"]["process"])
@@ -202,7 +305,7 @@ class ShoppingTests(TestCase):
         order, payment, _ = self.place()
         self.client.post(payment.url, {"outcome": "success"}, secure=True)
         staff = Client()
-        staff.force_login(self.seller)
+        force_admin_login(staff, self.seller)
         stage_url = reverse("admin:orders_order_stage", args=[order.pk])
         filtered = reverse("admin:orders_order_changelist") + "?stage=confirmed"
         self.assertEqual(staff.get(filtered, secure=True).context["cl"].result_count, 1)
@@ -235,7 +338,7 @@ class ShoppingTests(TestCase):
         order, payment, _ = self.place()
         attempt = order.payment_attempts.get()
         staff = Client()
-        staff.force_login(self.seller)
+        force_admin_login(staff, self.seller)
         orders_url = reverse("admin:orders_order_changelist")
         age(attempt, 29)
         self.assertEqual(release_unpaid_orders(), (0, 0))
@@ -283,7 +386,7 @@ class ShoppingTests(TestCase):
         self.assert_stock(12, 2)
         self.assertContains(self.client.get(order.get_absolute_url(), secure=True), "reviewing this payment")
         staff = Client()
-        staff.force_login(self.seller)
+        force_admin_login(staff, self.seller)
         settlement = reverse("admin:orders_order_settlement", args=[order.pk])
         orders = staff.get(reverse("admin:orders_order_changelist"), secure=True)
         self.assertContains(orders, settlement)
@@ -306,7 +409,7 @@ class ShoppingTests(TestCase):
         self.client.post(payment.url, {"outcome": "review"}, secure=True)
         attempt.refresh_from_db()
         staff = Client()
-        staff.force_login(self.seller)
+        force_admin_login(staff, self.seller)
         self.assertContains(settle(staff, attempt, reason=""), "This field is required.")
         self.assertContains(settle(staff, attempt, amount="1560.01"), "less than or equal to 1560.00")
         self.assertFalse(Refund.objects.exists())
@@ -324,7 +427,7 @@ class ShoppingTests(TestCase):
 
     def test_paid_order_can_be_cancelled_before_or_refunded_after_delivery(self):
         staff = Client()
-        staff.force_login(self.seller)
+        force_admin_login(staff, self.seller)
         for stages, restock, on_hand, customer_text in (
             (1, True, 12, "This order was cancelled and refunded."), (3, False, 10, "This order was refunded."),
         ):
@@ -355,7 +458,7 @@ class ShoppingTests(TestCase):
         attempt.refresh_from_db()
         accept_payment(attempt, self.seller)
         staff = Client()
-        staff.force_login(self.seller)
+        force_admin_login(staff, self.seller)
         self.assertContains(settle(staff, attempt), "This payment changed after you opened the page.")
         order.refresh_from_db()
         self.assertEqual(order.payment_state, PaymentState.PAID)
@@ -371,7 +474,7 @@ class ShoppingTests(TestCase):
         packer = get_user_model().objects.create_user("packer", "packer@example.test", is_staff=True)
         packer.user_permissions.set(Permission.objects.filter(codename__in=("view_order", "change_order")))
         staff = Client()
-        staff.force_login(packer)
+        force_admin_login(staff, packer)
         self.assertEqual(staff.get(url, secure=True).status_code, 403)
         self.assertNotContains(staff.get(reverse("admin:orders_order_changelist"), secure=True), url)
         packer.user_permissions.add(Permission.objects.get(codename="view_paymentattempt"))
@@ -411,7 +514,7 @@ class ShoppingTests(TestCase):
             self.assertIn("No money was charged.", body)
         self.assertContains(self.client.get(order.get_absolute_url(), secure=True), "shopper@example.test")
         staff = Client()
-        staff.force_login(self.seller)
+        force_admin_login(staff, self.seller)
         page = staff.get(reverse("admin:orders_order_change", args=[order.pk]), secure=True)
         self.assertContains(page, "Emails to the customer")
         self.assertContains(page, order.payment_attempts.get().transaction_id)
@@ -579,7 +682,7 @@ class SandboxContractTests(TestCase):
         get_user_model().objects.create_user("gateway-seller", "seller@example.test")
         call_command("setup_shop_roles", seller="gateway-seller", stdout=StringIO())
         staff = Client()
-        staff.force_login(get_user_model().objects.get(username="gateway-seller"))
+        force_admin_login(staff, get_user_model().objects.get(username="gateway-seller"))
         url = reverse("admin:orders_order_payment", args=[self.order.pk])
         self.assertContains(staff.get(reverse("admin:orders_order_changelist"), secure=True), url)
         provider.side_effect = GatewayUnavailable
@@ -698,7 +801,7 @@ class SandboxContractTests(TestCase):
     @patch("apps.payments.gateway._request")
     def test_late_payment_is_accepted_only_while_the_stock_lasts(self, provider):
         staff = Client()
-        staff.force_login(self.seller())
+        force_admin_login(staff, self.seller())
         record_payment(self.attempt, PaymentState.EXPIRED)
         Variant.objects.filter(pk=self.variant.pk).update(on_hand=1)
         self.pay(provider, self.attempt, bank_tran_id="BANK-7")
@@ -715,7 +818,7 @@ class SandboxContractTests(TestCase):
     @patch("apps.payments.gateway._request")
     def test_underpaid_order_can_only_be_refunded_with_a_gateway_reference(self, provider):
         staff = Client()
-        staff.force_login(self.seller())
+        force_admin_login(staff, self.seller())
         self.pay(provider, self.attempt, amount="1.00", currency_amount="1.00")
         self.assertContains(settle(staff, self.attempt, "accept"), "The customer paid ৳1.00 of ৳1560.00.")
         self.assertContains(settle(staff, self.attempt, amount="1.00"), "This payment has no bank reference")
@@ -730,7 +833,7 @@ class SandboxContractTests(TestCase):
     @patch("apps.payments.gateway._request")
     def test_shop_setup_problem_is_shown_to_staff_and_not_to_the_customer(self, provider):
         staff = Client()
-        staff.force_login(self.seller())
+        force_admin_login(staff, self.seller())
         provider.return_value = {"status": "FAILED", "failedreason": "Invalid Store ID or Store is inactive."}
         with self.assertLogs("apps.payments.gateway", "ERROR"):
             start_sandbox(self.attempt)
@@ -756,7 +859,7 @@ class SandboxContractTests(TestCase):
     @patch("apps.payments.gateway._request")
     def test_refund_goes_through_sslcommerz_once_and_is_followed_to_the_end(self, provider):
         staff = Client()
-        staff.force_login(self.seller())
+        force_admin_login(staff, self.seller())
         self.pay(provider, self.attempt, bank_tran_id="BANK-1")
         send_waiting_emails()
         provider.reset_mock(side_effect=True)
@@ -787,7 +890,7 @@ class SandboxContractTests(TestCase):
     @patch("apps.payments.gateway._request")
     def test_refused_refund_is_flagged_and_the_customer_is_not_told_it_is_back(self, provider):
         staff = Client()
-        staff.force_login(self.seller())
+        force_admin_login(staff, self.seller())
         self.pay(provider, self.attempt, bank_tran_id="BANK-1")
         send_waiting_emails()
         provider.side_effect = [{"APIConnect": "DONE", "status": "failed", "errorReason": "Invalid Request"}]
@@ -845,7 +948,7 @@ class SandboxContractTests(TestCase):
     @patch("apps.payments.gateway._request")
     def test_customer_who_pays_twice_gets_the_extra_payment_back_and_keeps_the_order(self, provider):
         staff = Client()
-        staff.force_login(self.seller())
+        force_admin_login(staff, self.seller())
         record_payment(self.attempt, PaymentState.EXPIRED)
         retry_order(self.order, "sandbox")
         second = self.order.payment_attempts.first()

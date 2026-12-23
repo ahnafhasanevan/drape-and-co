@@ -2,11 +2,14 @@ from django.contrib.auth import views as auth
 from django.urls import path, reverse_lazy
 
 from . import views
+from .forms import CustomerLoginForm
 
 app_name = "accounts"
 urlpatterns = [
     path("register/", views.register, name="register"),
-    path("login/", auth.LoginView.as_view(template_name="accounts/login.html"), name="login"),
+    path("login/", auth.LoginView.as_view(
+        template_name="accounts/login.html", authentication_form=CustomerLoginForm,
+    ), name="login"),
     path("logout/", auth.LogoutView.as_view(next_page="catalog:home"), name="logout"),
     path("profile/", views.profile, name="profile"),
     path(

@@ -4,10 +4,11 @@ from django import forms
 from django.conf import settings
 from django.contrib.admin import AdminSite
 from django.core.exceptions import PermissionDenied
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.urls import path
 from django.utils import timezone
 from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from apps.catalog.models import Product, Variant
@@ -37,7 +38,16 @@ class ShopAdminSite(AdminSite):
     login_template = "admin/shop_login.html"
 
     def get_urls(self):
-        return [path("sales.csv", self.admin_view(self.sales_csv), name="sales_csv"), *super().get_urls()]
+        return [
+            path("session/", self.session_status, name="session_status"),
+            path("sales.csv", self.admin_view(self.sales_csv), name="sales_csv"),
+            *super().get_urls(),
+        ]
+
+    @method_decorator([never_cache, require_safe])
+    def session_status(self, request):
+        """The welcome link only needs to know which label to show."""
+        return JsonResponse({"signed_in": self.has_permission(request)})
 
     def report_access(self, request):
         inventory = all(self.get_model_admin(model).has_view_permission(request) for model in (Product, Variant))

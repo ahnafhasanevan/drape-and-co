@@ -24,7 +24,7 @@
   {% if not entries %}<p class="admin-chat-empty">No messages yet. Write to {{ conversation.customer.username }} below.</p>{% endif %}
   {% if not before %}
     <form id="chat-form" class="admin-chat-form" method="post" action="{% url 'admin:messaging_conversation_change' conversation.pk %}"
-          data-updates="{% url 'admin:messaging_conversation_updates' conversation.pk %}" data-socket="/ws/messages/{{ conversation.pk }}/">
+          data-updates="{% url 'admin:messaging_conversation_updates' conversation.pk %}" data-socket="/admin/ws/messages/{{ conversation.pk }}/">
       {% csrf_token %}{{ form.client_id }}{{ form.non_field_errors }}
       <label for="{{ form.body.id_for_label }}">Reply as Drape &amp; Co.</label>
       {{ form.body.errors }}{{ form.body }}

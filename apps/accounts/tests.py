@@ -11,6 +11,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from .models import User
+from .testing import force_admin_login
 
 
 @override_settings(
@@ -114,9 +115,11 @@ class AccountsTests(TestCase):
         self.assertNotIn("_auth_user_id", self.client.session)
         self.customer.is_staff = True
         self.customer.save(update_fields=["is_staff"])
-        self.client.post(reverse("admin:login"), {
+        denied = self.client.post(reverse("admin:login"), {
             "username": self.customer.username, "password": self.password,
         })
+        self.assertEqual(denied.status_code, 200)
+        self.assertEqual(self.client.get(reverse("admin:index")).status_code, 302)
         self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_seller_can_manage_catalog_but_cannot_manage_accounts(self):
@@ -124,6 +127,10 @@ class AccountsTests(TestCase):
         self.assertEqual(self.client.get(reverse("admin:index")).status_code, 302)
         for _ in range(2):
             call_command("setup_shop_roles", seller=self.customer.username, stdout=StringIO())
+        self.customer.refresh_from_db()
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 302)
+        self.assertEqual(self.client.get(reverse("admin:index")).status_code, 302)
+        force_admin_login(self.client, self.customer)
         self.assertEqual(self.client.get(reverse("admin:catalog_product_changelist")).status_code, 200)
         self.assertEqual(self.client.get(reverse("admin:accounts_user_changelist")).status_code, 403)
         self.assertEqual(self.client.get(reverse("admin:auth_group_changelist")).status_code, 403)

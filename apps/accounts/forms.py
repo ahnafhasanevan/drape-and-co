@@ -1,7 +1,17 @@
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 
 from .models import User
+
+
+class CustomerLoginForm(AuthenticationForm):
+    def confirm_login_allowed(self, user):
+        super().confirm_login_allowed(user)
+        if not user.is_customer:
+            raise forms.ValidationError(
+                "Staff accounts can’t make purchases. Use Admin sign in or sign in with a separate customer account.",
+                code="staff_account",
+            )
 
 
 class RegistrationForm(UserCreationForm):

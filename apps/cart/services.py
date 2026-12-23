@@ -63,6 +63,8 @@ class Quote:
 
 def current_cart(request, create=False):
     if request.user.is_authenticated:
+        if not request.user.is_customer:
+            return None
         if create:
             return Cart.objects.get_or_create(customer=request.user)[0]
         return Cart.objects.filter(customer=request.user).first()

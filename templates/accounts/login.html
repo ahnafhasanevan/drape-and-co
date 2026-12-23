@@ -5,4 +5,5 @@
   {% include "accounts/form.html" with submit_label="Sign in" %}
   <p><a href="{% url 'accounts:reset' %}">Forgot your password?</a></p>
   <p>New to Drape &amp; Co.? <a href="{% url 'accounts:register' %}{% if next %}?next={{ next|urlencode }}{% endif %}">Create an account</a></p>
+  <p>Managing the shop? <a href="{% url 'admin:login' %}">Admin sign in</a></p>
 {% endblock %}

@@ -12,7 +12,7 @@
         {% if answers_messages %}
           <a class="text-link" href="{% url 'admin:messaging_conversation_changelist' %}" data-message-badge="{% url 'admin:messaging_conversation_waiting' %}">Customer messages{% include "messaging/_counter.html" with count=messages_to_answer note="to answer" only %}</a>
         {% endif %}
-        <a class="text-link" href="{% url 'catalog:landing' %}">View storefront</a>
+        <a class="text-link" href="{% url 'catalog:home' %}" target="_blank" rel="noopener">View storefront<span class="visually-hidden"> (opens in a new tab)</span></a>
         {% if has_permission %}
           <form action="{% url 'admin:logout' %}" method="post">
             {% csrf_token %}<button class="button secondary" type="submit">Sign out</button>

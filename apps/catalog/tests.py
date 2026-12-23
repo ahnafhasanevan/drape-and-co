@@ -9,6 +9,8 @@ from django.test import TestCase
 from django.urls import reverse
 from PIL import Image
 
+from apps.accounts.testing import force_admin_login
+
 from .demo_designs import ADDITIONAL_DESIGNS
 from .forms import VariantAdminForm
 from .models import Category, Collection, Product, SavedProduct, StorePage, Variant, VariantPhoto, WelcomeSlide
@@ -272,7 +274,7 @@ class CatalogTests(TestCase):
         seller = get_user_model().objects.create_user(username="editor", email="editor@example.test")
         call_command("setup_shop_roles", seller=seller.username, stdout=StringIO())
         seller.refresh_from_db()
-        self.client.force_login(seller)
+        force_admin_login(self.client, seller)
         self.assertContains(self.client.get(reverse("admin:catalog_storepage_add")), 'name="title"')
 
     def test_finder_applies_budget_available_stock_and_stable_tie_breaks(self):

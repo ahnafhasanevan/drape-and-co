@@ -18,6 +18,10 @@ class User(AbstractUser):
     email = models.EmailField("email address")
     objects = ShopUserManager()
 
+    @property
+    def is_customer(self):
+        return self.is_active and not (self.is_staff or self.is_superuser)
+
     class Meta(AbstractUser.Meta):
         constraints = [
             models.UniqueConstraint(Lower("email"), name="accounts_email_ci_unique"),

@@ -1,7 +1,8 @@
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
-from .services import thread_group, visible_conversations
+from .models import Conversation
+from .services import own_conversations, serves_inbox, thread_group
 
 
 class ConversationConsumer(AsyncJsonWebsocketConsumer):
@@ -27,4 +28,7 @@ class ConversationConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def can_view(self, reference):
-        return visible_conversations(self.scope["user"]).filter(pk=reference).exists()
+        user = self.scope["user"]
+        if self.scope["url_route"]["kwargs"]["shop_side"]:
+            return serves_inbox(user) and Conversation.objects.filter(pk=reference).exists()
+        return own_conversations(user).filter(pk=reference).exists()

@@ -31,7 +31,7 @@ class Conversation(models.Model):
 class Message(models.Model):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    # Set by the end that sent it. A staff account can also shop, so the sender alone cannot tell.
+    # Preserve who sent the message even if the sender's account changes roles later.
     from_shop = models.BooleanField(default=False)
     client_id = models.UUIDField()
     body = models.TextField()

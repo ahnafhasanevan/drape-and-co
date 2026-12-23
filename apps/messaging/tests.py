@@ -8,6 +8,7 @@ from django.core.management import call_command
 from django.test import Client, TransactionTestCase, override_settings
 from django.urls import reverse
 
+from apps.accounts.testing import force_admin_login
 from apps.orders.models import Order
 from config.asgi import application
 
@@ -24,8 +25,9 @@ class ConversationTests(TransactionTestCase):
         stranger = users.create_user("stranger", "stranger@example.test")
         call_command("setup_shop_roles", seller=seller.username, stdout=StringIO())
         buyer_browser, staff_browser, stranger_browser = Client(), Client(), Client()
-        for browser, user in zip((buyer_browser, staff_browser, stranger_browser), (buyer, seller, stranger), strict=True):
-            browser.force_login(user)
+        buyer_browser.force_login(buyer)
+        force_admin_login(staff_browser, seller)
+        stranger_browser.force_login(stranger)
 
         start = reverse("messaging:start")
         for _ in range(2):
@@ -42,25 +44,31 @@ class ConversationTests(TransactionTestCase):
         self.assertEqual(stranger_browser.post(send, {"body": "spam"}, secure=True).status_code, 404)
         self.assertEqual(stranger_browser.get(updates, secure=True).status_code, 404)
         # Staff answer in the admin panel. The storefront accepts messages from the customer alone.
-        self.assertRedirects(
-            staff_browser.get(conversation.get_absolute_url(), secure=True), admin_thread, fetch_redirect_response=False,
-        )
-        self.assertEqual(staff_browser.post(send, {"body": "wrong end"}, secure=True).status_code, 404)
+        self.assertEqual(staff_browser.get(conversation.get_absolute_url(), secure=True).status_code, 302)
+        self.assertEqual(staff_browser.post(send, {"body": "wrong end"}, secure=True).status_code, 302)
         for browser in (buyer_browser, stranger_browser):
             self.assertEqual(browser.get(admin_thread, secure=True).status_code, 302)
             self.assertEqual(browser.post(admin_thread, {"body": "spam"}, secure=True).status_code, 302)
 
-        def socket(browser, origin=b"https://localhost"):
-            session = browser.cookies["sessionid"].value.encode()
+        def socket(browser, origin=b"https://localhost", *, admin=False):
+            cookies = browser.cookies.output(header="", sep="; ", attrs=[]).strip().encode()
             return WebsocketCommunicator(
                 application,
-                f"/ws/messages/{conversation.pk}/",
-                headers=[(b"origin", origin), (b"cookie", b"sessionid=" + session)],
+                ("/admin" if admin else "") + f"/ws/messages/{conversation.pk}/",
+                headers=[(b"origin", origin), (b"cookie", cookies)],
             )
 
+        # Send both cookies, as a browser with a different customer signed in would do.
+        both = Client()
+        both.cookies.update(stranger_browser.cookies)
+        both.cookies.update(staff_browser.cookies)
+
         async def exercise():
-            buyer_socket, staff_socket = socket(buyer_browser), socket(staff_browser)
-            outside_socket = socket(stranger_browser)
+            buyer_socket, staff_socket = socket(buyer_browser), socket(both, admin=True)
+            outside_socket = socket(both)
+            customer_on_admin = socket(buyer_browser, admin=True)
+            self.assertFalse((await customer_on_admin.connect())[0])
+            await customer_on_admin.disconnect()
             invalid_origin = socket(buyer_browser, b"https://example.test")
             self.assertFalse((await outside_socket.connect())[0])
             await outside_socket.disconnect()
@@ -101,12 +109,16 @@ class ConversationTests(TransactionTestCase):
             self.assertEqual([(entry["author"], entry["own"]) for entry in entries], authors)
         self.assertEqual(stranger_browser.get(staff_updates, secure=True).status_code, 302)
         self.assertContains(buyer_browser.get(reverse("messaging:inbox"), secure=True), "Yes, it is.")
-        self.assertNotContains(staff_browser.get(reverse("messaging:inbox"), secure=True), conversation.subject)
+        self.assertEqual(staff_browser.get(reverse("messaging:inbox"), secure=True).status_code, 302)
 
-    def test_one_account_can_ask_as_a_shopper_and_answer_as_the_shop(self):
+    def test_two_accounts_can_ask_and_reply_in_one_browser(self):
         owner = get_user_model().objects.create_superuser("owner", "owner@example.test")
+        buyer = get_user_model().objects.create_user("buyer", "buyer@example.test")
         browser = Client()
-        browser.force_login(owner)
+        force_admin_login(browser, owner)
+        self.assertEqual(browser.post(reverse("messaging:start"), secure=True).status_code, 302)
+        self.assertFalse(Conversation.objects.exists())
+        browser.force_login(buyer)
         browser.post(reverse("messaging:start"), secure=True)
         conversation = Conversation.objects.get()
         admin_inbox = reverse("admin:messaging_conversation_changelist")
@@ -118,6 +130,9 @@ class ConversationTests(TransactionTestCase):
         replied = browser.post(admin_thread, {"client_id": uuid4(), "body": "Answer"}, secure=True)
         self.assertRedirects(replied, admin_thread, fetch_redirect_response=False)
         self.assertEqual(list(conversation.messages.values_list("body", "from_shop")), [("Question", False), ("Answer", True)])
+        self.assertEqual(list(conversation.messages.values_list("sender_id", flat=True)), [buyer.pk, owner.pk])
+        self.assertContains(browser.get(admin_thread), f'data-socket="/admin/ws/messages/{conversation.pk}/"')
+        self.assertContains(browser.get(conversation.get_absolute_url()), f'data-socket="/ws/messages/{conversation.pk}/"')
         self.assertEqual(browser.get(admin_inbox, {"reply": "needed"}, secure=True).context["cl"].result_count, 0)
         self.assertEqual(browser.get(reverse("admin:index"), secure=True).context["waiting_messages"], 0)
 
@@ -133,7 +148,7 @@ class ConversationTests(TransactionTestCase):
         opened = reverse("admin:messaging_conversation_order", args=[order.pk])
         buyer_browser, staff_browser = Client(), Client()
         buyer_browser.force_login(buyer)
-        staff_browser.force_login(seller)
+        force_admin_login(staff_browser, seller)
         self.assertEqual(buyer_browser.post(opened, secure=True).status_code, 302)
         self.assertFalse(Conversation.objects.exists())
         thread = staff_browser.post(opened, secure=True)
@@ -160,8 +175,9 @@ class ConversationTests(TransactionTestCase):
             city="Dhaka", postcode="1205", subtotal=750, delivery_fee=60, total=810,
         )
         buyer_browser, staff_browser, stranger_browser = Client(), Client(), Client()
-        for browser, user in ((buyer_browser, buyer), (staff_browser, seller), (stranger_browser, stranger)):
-            browser.force_login(user)
+        buyer_browser.force_login(buyer)
+        force_admin_login(staff_browser, seller)
+        stranger_browser.force_login(stranger)
         unread, waiting = reverse("messaging:unread"), reverse("admin:messaging_conversation_waiting")
 
         def count(browser, url):

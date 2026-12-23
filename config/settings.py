@@ -19,7 +19,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    "django.contrib.sessions.middleware.SessionMiddleware",
+    "apps.accounts.middleware.ShopSessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -68,7 +68,6 @@ AUTH_USER_MODEL = "accounts.User"
 AUTHENTICATION_BACKENDS = ["apps.accounts.backends.ThrottledModelBackend"]
 LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "accounts:profile"
-LOGOUT_REDIRECT_URL = "catalog:home"
 ARGON2 = "django.contrib.auth.hashers.Argon2PasswordHasher"
 PASSWORD_HASHERS = [ARGON2, *[h for h in global_settings.PASSWORD_HASHERS if h != ARGON2]]
 AUTH_PASSWORD_VALIDATORS = [
@@ -104,5 +103,11 @@ TRUST_CLIENT_IP_HEADER = True
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True
+# The admin tab has its own login. Keep form tokens and flash messages with
+# the session that created them, even when both tabs are open on localhost.
+ADMIN_COOKIE_PATH = "/admin/"
+ADMIN_SESSION_COOKIE_NAME = "admin_sessionid"
+CSRF_USE_SESSIONS = True
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"

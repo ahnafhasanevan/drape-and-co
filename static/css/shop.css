@@ -318,7 +318,6 @@ input[type=checkbox], input[type=radio] { accent-color: var(--indigo); }
 .thread-summary { min-width: 0; overflow-wrap: anywhere; }
 .thread-summary p { color: var(--muted); }
 .thread-summary strong { color: var(--ink); }
-.staff-inbox-note { margin-bottom: 1rem; }
 .chat-history { max-height: 52vh; min-height: 4rem; overflow-y: auto; display: grid; align-content: start; gap: .6rem; padding: .5rem .15rem; margin: .75rem 0; list-style: none; }
 .chat-message { justify-self: start; max-width: 86%; border: 1px solid var(--line); border-radius: 8px; padding: .75rem 1rem; background: var(--paper); overflow-wrap: anywhere; }
 .chat-own { justify-self: end; background: #eeefe9; }

@@ -7,9 +7,7 @@
       <div class="staff-login-form">
         <p class="kicker accent">Drape &amp; Co. · Staff</p>
         <h1 id="staff-login-title">Admin sign in</h1>
-        {% if user.is_authenticated and not has_permission %}
-          <p class="notice error">Sign in with a staff account to open the admin dashboard.</p>
-        {% endif %}
+        <p>Use your staff account to manage the shop. To make a purchase, open the storefront and sign in as a customer.</p>
         <form method="post" action="{{ app_path }}" class="account-form">
           {% csrf_token %}
           {{ form.non_field_errors }}

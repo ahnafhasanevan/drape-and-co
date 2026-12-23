@@ -1,3 +1,22 @@
+// The admin cookie stays on /admin/. Its login page opens the dashboard
+// directly for signed-in staff, even if this optional label update fails.
+const adminLink = document.querySelector("[data-admin-status]");
+if (adminLink) {
+  const updateAdminLink = async () => {
+    if (document.hidden) return;
+    try {
+      const response = await fetch(adminLink.dataset.adminStatus);
+      if (!response.ok) return;
+      const { signed_in } = await response.json();
+      adminLink.textContent = signed_in ? "Admin dashboard" : "Admin sign in";
+    } catch {
+      // Keep the working link if the status request fails.
+    }
+  };
+  window.addEventListener("pageshow", updateAdminLink);
+  document.addEventListener("visibilitychange", updateAdminLink);
+}
+
 const collectionMenu = document.querySelector("[data-collection-menu]");
 
 if (collectionMenu) {
