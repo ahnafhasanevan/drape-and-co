@@ -12,7 +12,7 @@ from apps.messaging.services import serves_inbox
 from apps.payments.gateway import GatewayUnavailable, reconcile_attempt
 
 from .forms import RefundForm
-from .models import DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttempt, PaymentState
+from .models import DeliveryEvent, DeliveryState, Order, OrderEmail, OrderLine, PaymentAttempt, PaymentState
 from .services import (
     RETRYABLE, SETTLED, SettlementError, acceptance_problem, accept_payment, advance_delivery, payment_review_orders,
     refund_payment,
@@ -71,7 +71,18 @@ class DeliveryEventInline(PlainNamesMixin, ReadOnlyInline):
 
 class PaymentAttemptInline(ReadOnlyInline):
     model = PaymentAttempt
-    fields = ("id", "mode", "state", "created_at")
+    fields = ("transaction", "mode", "state", "created_at")
+    readonly_fields = fields
+
+    @admin.display(description="Transaction ID")
+    def transaction(self, attempt):
+        return attempt.transaction_id
+
+
+class OrderEmailInline(ReadOnlyInline):
+    model = OrderEmail
+    verbose_name_plural = "Emails to the customer"
+    fields = ("kind", "state", "created_at", "sent_at")
     readonly_fields = fields
 
 
@@ -122,7 +133,7 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
     list_filter = (PaymentReviewFilter, "payment_state", ShippingStageFilter)
     search_fields = ("=id", "customer__username", "recipient")
     list_select_related = ("customer",)
-    inlines = (OrderLineInline, PaymentAttemptInline, DeliveryEventInline)
+    inlines = (OrderLineInline, PaymentAttemptInline, DeliveryEventInline, OrderEmailInline)
     actions = ("advance_orders", "reconcile_orders")
     fields = (
         "id", "customer", "recipient", "phone", "address", "city", "postcode",

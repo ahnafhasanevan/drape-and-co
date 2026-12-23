@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
+from smtplib import SMTPRecipientsRefused, SMTPServerDisconnected
 from threading import Barrier
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -9,6 +10,7 @@ from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core import mail
 from django.core.management import call_command
 from django.db import close_old_connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
@@ -22,7 +24,8 @@ from apps.payments.gateway import GatewayUnavailable, start_sandbox
 from apps.payments.release import release_overdue, release_unpaid_orders
 from apps.shop_admin.reporting import confirmed_sales
 
-from .models import DeliveryState, Order, PaymentAttempt, PaymentState, Refund
+from .emails import send_waiting_emails
+from .models import DeliveryState, Order, OrderEmail, PaymentAttempt, PaymentState, Refund
 from .services import (
     SettlementError, accept_payment, advance_delivery, claim_gateway_start, place_order, record_payment, refund_payment,
     retry_order,
@@ -379,6 +382,112 @@ class ShoppingTests(TestCase):
         attempt.refresh_from_db()
         self.assertEqual(attempt.state, PaymentState.REVIEW)
 
+    def email_states(self, order):
+        return dict(OrderEmail.objects.filter(order=order).values_list("kind", "state"))
+
+    def test_customer_gets_a_receipt_and_the_latest_stage_by_email(self):
+        order, payment, _ = self.place()
+        for _ in range(2):
+            self.client.post(payment.url, {"outcome": "success"}, secure=True)
+        self.assertEqual(mail.outbox, [])  # Paying does not wait for the mail server.
+        advance_delivery(order, self.seller)
+        advance_delivery(order, self.seller)
+        self.assertEqual(send_waiting_emails(), 2)
+        self.assertEqual(send_waiting_emails(), 0)
+        self.assertEqual(self.email_states(order), {
+            "confirmed": "sent", "packed": "skipped", "out_for_delivery": "sent",
+        })
+        receipt, stage = mail.outbox
+        self.assertEqual((receipt.to, receipt.subject), (
+            ["shopper@example.test"], f"Order {order.reference} is confirmed",
+        ))
+        self.assertEqual(stage.subject, f"Order {order.reference} is out for delivery")
+        html, kind = receipt.alternatives[0]
+        self.assertEqual(kind, "text/html")
+        for body in (receipt.body, html):
+            self.assertIn("৳1560.00", body)
+            self.assertIn(f"https://localhost{order.get_absolute_url()}", body)
+            self.assertIn("No money was charged.", body)
+        self.assertContains(self.client.get(order.get_absolute_url(), secure=True), "shopper@example.test")
+        staff = Client()
+        staff.force_login(self.seller)
+        page = staff.get(reverse("admin:orders_order_change", args=[order.pk]), secure=True)
+        self.assertContains(page, "Emails to the customer")
+        self.assertContains(page, order.payment_attempts.get().transaction_id)
+        self.assertContains(page, "Skipped, the order had moved on")
+
+    def test_emails_wait_while_the_mail_server_is_down(self):
+        order, payment, _ = self.place()
+        self.client.post(payment.url, {"outcome": "success"}, secure=True)
+        with patch("django.core.mail.backends.locmem.EmailBackend.open", side_effect=ConnectionRefusedError):
+            with self.assertLogs("apps.orders.emails", "WARNING"):
+                self.assertEqual(send_waiting_emails(), 0)
+        email = OrderEmail.objects.get(order=order)
+        self.assertEqual((email.state, email.tries), ("waiting", 0))
+        self.assertEqual(send_waiting_emails(), 1)
+
+    def test_failing_email_is_retried_later_and_does_not_block_the_others(self):
+        order, payment, _ = self.place()
+        self.client.post(payment.url, {"outcome": "review"}, secure=True)
+        attempt = order.payment_attempts.get()
+        accept_payment(attempt, self.seller)
+        PaymentAttempt.objects.filter(pk=attempt.pk).update(state=PaymentState.REVIEW)  # Keeps both emails current.
+        real_send = mail.EmailMultiAlternatives.send
+        refused = SMTPRecipientsRefused({})
+
+        def send(message, *args):
+            if "checking" in message.subject:
+                raise refused
+            return real_send(message, *args)
+
+        with patch("django.core.mail.EmailMultiAlternatives.send", autospec=True, side_effect=send):
+            for sent in (1, 0, 0, 0, 0):
+                with self.assertLogs("apps.orders.emails", "ERROR"):
+                    self.assertEqual(send_waiting_emails(), sent)
+                self.assertEqual(send_waiting_emails(), 0)  # It is not due yet.
+                OrderEmail.objects.update(retry_at=timezone.now())
+        self.assertEqual(self.email_states(order), {"review": "failed", "confirmed": "sent"})
+
+    def test_lost_connection_stops_the_pass_and_the_rest_go_out_next_time(self):
+        order, payment, _ = self.place()
+        self.client.post(payment.url, {"outcome": "review"}, secure=True)
+        accept_payment(order.payment_attempts.get(), self.seller)
+        PaymentAttempt.objects.update(state=PaymentState.REVIEW)
+        with patch("django.core.mail.EmailMultiAlternatives.send", side_effect=SMTPServerDisconnected) as send:
+            with self.assertLogs("apps.orders.emails", "ERROR"):
+                self.assertEqual(send_waiting_emails(), 0)
+            send.assert_called_once()
+        self.assertEqual(send_waiting_emails(), 1)
+        self.assertEqual(self.email_states(order), {"review": "waiting", "confirmed": "sent"})
+
+    def test_unpaid_email_is_sent_only_while_it_is_news(self):
+        order, _, _ = self.place()
+        age(order.payment_attempts.get(), 31)
+        call_command("shop_worker", "--once", stdout=StringIO())
+        self.assertIn("wasn’t paid in time", mail.outbox[0].body)
+        self.client.post(reverse("orders:retry", args=[order.pk]), secure=True)
+        age(order.payment_attempts.first(), 31)
+        self.client.post(reverse("orders:retry", args=[order.pk]), secure=True)
+        self.assertEqual(send_waiting_emails(), 0)  # The customer is already paying again.
+        self.assertEqual(OrderEmail.objects.filter(order=order, state="skipped").count(), 1)
+        age(order.payment_attempts.first(), 60 * 24 * 3)
+        self.assertEqual(release_unpaid_orders(), (1, 0))
+        self.assertFalse(OrderEmail.objects.filter(state="waiting").exists())
+
+    def test_refund_email_gives_the_reason_but_not_the_staff_note(self):
+        order, payment, _ = self.place()
+        self.client.post(payment.url, {"outcome": "review"}, secure=True)
+        self.assertEqual(send_waiting_emails(), 1)
+        attempt = order.payment_attempts.get()
+        refund_payment(attempt, self.seller, seen="review", amount=Decimal("1560.00"), reason="Colour <b>& size</b>")
+        self.assertEqual(send_waiting_emails(), 1)
+        for message in mail.outbox:
+            self.assertNotIn("risk", message.body + message.alternatives[0][0])
+        refund = mail.outbox[1]
+        self.assertIn("৳1560.00 refunded", refund.body)
+        self.assertIn("Reason: Colour <b>& size</b>", refund.body)
+        self.assertIn("Colour &lt;b&gt;&amp; size&lt;/b&gt;", refund.alternatives[0][0])
+
     def test_late_customer_is_served_before_the_worker_runs(self):
         order, _, _ = self.place()
         age(order.payment_attempts.get(), 31)
@@ -642,6 +751,10 @@ class SandboxContractTests(TestCase):
         page = self.client.get(self.order.get_absolute_url(), secure=True)
         self.assertContains(page, "You paid twice")
         self.assertContains(page, "Order Placed / Confirmed")
+        send_waiting_emails()
+        self.assertEqual(mail.outbox[-1].subject, f"Refund for order {self.order.reference}")
+        self.assertIn("This refund does not change the order itself.", mail.outbox[-1].body)
+        self.assertNotIn("demo order", mail.outbox[-1].body)
 
     @patch("apps.payments.gateway._request")
     def test_settling_one_payment_accounts_for_another_that_is_still_open(self, provider):

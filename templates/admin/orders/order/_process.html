@@ -14,7 +14,7 @@
             <button type="submit" name="stage" value="{{ step.stage.state }}" data-order-task
                     formaction="{% url 'admin:orders_order_stage' order.pk %}?next={{ next_url|urlencode:'' }}">
               <strong>{{ step.stage.staff_label }}</strong>
-              <small>Move here now. Customer sees “{{ step.stage.customer_label }}”</small>
+              <small>Move here now. Customer sees “{{ step.stage.customer_label }}” and gets an email</small>
             </button>
           {% else %}
             <span class="order-menu-step"><strong>{{ step.stage.staff_label }}</strong>

@@ -29,6 +29,7 @@
           {% include "orders/_pay_by.html" with attempt=attempt only %}
         {% endif %}
         {% include "orders/_refunds.html" with refunds=refunds only %}
+        <p class="update-note">We email updates about this order to {{ user.email }}.</p>
         <div class="commerce-actions">
           {% if payment_enabled %}
             {% if order.payment_state == 'failed' or order.payment_state == 'expired' or order.open_attempt.release_due %}

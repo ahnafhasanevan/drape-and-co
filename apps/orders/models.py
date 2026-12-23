@@ -159,3 +159,44 @@ class Refund(models.Model):
 
     class Meta:
         ordering = ["created_at", "pk"]
+
+
+class OrderEmail(models.Model):
+    """One update for the customer. The worker sends it."""
+    class Kind(models.TextChoices):
+        CONFIRMED = DeliveryState.CONFIRMED.value, "Order confirmed"
+        PACKED = DeliveryState.PACKED.value, "Packed"
+        OUT_FOR_DELIVERY = DeliveryState.OUT_FOR_DELIVERY.value, "Out for delivery"
+        DELIVERED = DeliveryState.DELIVERED.value, "Delivered"
+        UNPAID = "unpaid", "Not paid"
+        REVIEW = "review", "Payment under review"
+        REFUNDED = "refunded", "Refunded"
+
+    class State(models.TextChoices):
+        WAITING = "waiting", "Waiting to be sent"
+        SENT = "sent", "Sent"
+        SKIPPED = "skipped", "Skipped, the order had moved on"
+        FAILED = "failed", "Could not be sent"
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="emails")
+    # Payment news belongs to one attempt. Shipping news belongs to the order alone.
+    attempt = models.ForeignKey(PaymentAttempt, on_delete=models.CASCADE, null=True, blank=True)
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    state = models.CharField(max_length=8, choices=State.choices, default=State.WAITING)
+    tries = models.PositiveSmallIntegerField(default=0)
+    retry_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["order", "kind"], condition=models.Q(attempt=None), name="orders_one_shipping_email",
+            ),
+            models.UniqueConstraint(fields=["attempt", "kind"], name="orders_one_payment_email"),
+        ]
+        indexes = [models.Index(fields=["created_at"], condition=models.Q(state="waiting"), name="orders_email_waiting")]
+
+    def __str__(self):
+        return self.get_kind_display()

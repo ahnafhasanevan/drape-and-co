@@ -11,7 +11,7 @@ def setup_seller_group():
     ]
     order_permissions = (
         "view_order", "change_order", "settle_payment", "view_orderline", "view_deliveryevent",
-        "view_paymentattempt",
+        "view_paymentattempt", "view_orderemail",
     )
     permissions = list(Permission.objects.filter(
         Q(content_type__app_label="catalog", codename__in=codenames)

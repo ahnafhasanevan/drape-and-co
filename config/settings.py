@@ -81,6 +81,8 @@ EMAIL_HOST = "mailpit"
 EMAIL_PORT = 1025
 EMAIL_TIMEOUT = 5
 DEFAULT_FROM_EMAIL = "Drape & Co. <shop@localhost>"
+# The worker has no web request to take the address from, so links in order emails use this.
+SHOP_ORIGIN = "https://localhost"
 PASSWORD_RESET_TIMEOUT = 3600
 
 LANGUAGE_CODE = "en"

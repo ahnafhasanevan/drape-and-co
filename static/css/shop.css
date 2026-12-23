@@ -300,6 +300,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--indigo); }
   .stage-tracker li + li::before { top: auto; right: auto; bottom: 100%; left: calc(1rem - 1px); width: 2px; height: calc(100% - 2rem); }
 }
 .pay-by [data-time-left] { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.update-note { margin-top: .8rem; color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
 .stage-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; width: 11rem; margin-top: .5rem; }
 .stage-bar i { height: 5px; border-radius: 3px; background: var(--line); }
 .stage-bar :is(.is-done, .is-current) { background: var(--indigo); }

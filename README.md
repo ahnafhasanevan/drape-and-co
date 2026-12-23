@@ -70,6 +70,12 @@ The customer sees the amount, date, and reason on their order. A refunded order 
 
 Recording a refund does not send money. For an SSLCOMMERZ payment, make the refund in the merchant panel first and then enter its reference. The page shows the transaction ID to search for. Sellers can settle payments by default. For staff who should not, leave them out of the Seller group and give them individual permissions without **Can accept and refund payments**.
 
+### Order emails
+
+Customers get an email when an order is confirmed, packed, out for delivery, or delivered, when it was not paid, when a payment is under review, and when a refund is recorded. The confirmation is also the receipt. Read them in the [Mailpit inbox](http://127.0.0.1:8025/). **All mail stays on the laptop.** To reach real inboxes, the shop needs a mail provider in the `EMAIL_` settings and a public address in `SHOP_ORIGIN`, both in `config/settings.py`.
+
+Each email is saved together with the order change, and the `worker` sends it within a few seconds. If Mailpit is down, checkout still works and the emails wait. If an order moves two stages before the first email leaves, only the latest stage is sent. In the seller workspace, **Emails to the customer** on the order page shows what was sent, skipped, or failed. Chat replies do not send email.
+
 ### SSLCOMMERZ sandbox
 
 The local default is `PAYMENT_MODE=simulator`. To use hosted sandbox checkout, set `PAYMENT_MODE=sandbox`, `SSL_STORE_ID`, `SSL_STORE_PASSWORD`, and `SSL_CALLBACK_ORIGIN` in the private `.env`. Use your own test-store credentials and an HTTPS callback origin with no path. Forward that HTTPS origin to the callback-only listener at `http://127.0.0.1:8090`. It accepts only the return and IPN paths. Configure the store's IPN URL as `<SSL_CALLBACK_ORIGIN>/payments/ssl/ipn/` and run `docker compose up -d --wait` to apply the environment changes. Use fictional shipping details and SSLCOMMERZ’s sandbox payment methods. [SSLCOMMERZ integration guide](https://developer.sslcommerz.com/doc/v4/index.html)
@@ -107,7 +113,7 @@ docker compose exec web python manage.py test
 python scripts/check_local.py
 ```
 
-Django and Daphne serve the application, PostgreSQL stores orders and chat history, Redis supports login throttling and live chat, Caddy handles HTTPS, and a small worker releases stock from unpaid orders. Passwords use salted Argon2id. The tests cover account recovery, seller permissions, catalog filters, cart totals, concurrent stock reservations, the release of unpaid stock, order ownership, sandbox response handling, payment review, refunds, delivery transitions, and private WebSocket connections.
+Django and Daphne serve the application, PostgreSQL stores orders and chat history, Redis supports login throttling and live chat, Caddy handles HTTPS, and a small worker sends order emails and releases stock from unpaid orders. Passwords use salted Argon2id. The tests cover account recovery, seller permissions, catalog filters, cart totals, concurrent stock reservations, the release of unpaid stock, order ownership, sandbox response handling, payment review, refunds, order emails, delivery transitions, and private WebSocket connections.
 
 ## Project records
 

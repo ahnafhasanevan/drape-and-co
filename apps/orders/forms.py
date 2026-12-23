@@ -35,7 +35,7 @@ class RefundForm(forms.Form):
         help_text="Copy it from the merchant panel after you make the refund.",
     )
     restock = forms.BooleanField(label="Put the items back on sale", required=False)
-    reason = forms.CharField(max_length=200, help_text="The customer sees this on their order.")
+    reason = forms.CharField(max_length=200, help_text="The customer sees this on their order and in an email.")
 
     def __init__(self, *args, attempt, order, **kwargs):
         received = order.total if attempt.paid_amount is None else attempt.paid_amount

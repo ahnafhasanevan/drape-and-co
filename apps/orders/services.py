@@ -9,7 +9,10 @@ from apps.cart.models import Cart
 from apps.cart.services import CartError, Quote, QuoteLine, lock_variants, validate_quantity
 from apps.catalog.models import Variant
 
-from .models import DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttempt, PaymentState, Refund, StockHold
+from .emails import queue_email
+from .models import (
+    DeliveryEvent, DeliveryState, Order, OrderEmail, OrderLine, PaymentAttempt, PaymentState, Refund, StockHold,
+)
 from .stages import next_stage
 
 
@@ -106,6 +109,7 @@ def _flag(attempt, *notes):
         if note and note not in attempt.review_note:
             attempt.review_note = f"{attempt.review_note} {note}".strip()[:300]
     attempt.save()
+    queue_email(attempt.order, OrderEmail.Kind.REVIEW, attempt)
 
 
 def _confirm(order, attempt, actor=None):
@@ -118,6 +122,7 @@ def _confirm(order, attempt, actor=None):
     order.delivery_state = DeliveryState.CONFIRMED
     order.save(update_fields=["payment_state", "delivery_state"])
     DeliveryEvent.objects.create(order=order, state=DeliveryState.CONFIRMED, actor=actor)
+    queue_email(order, OrderEmail.Kind.CONFIRMED)
 
 
 def _settle_unsold(order, outcome):
@@ -162,6 +167,8 @@ def record_payment(attempt, result, evidence=None):
         attempt.state = result
         attempt.save()
         _settle_unsold(order, result)
+        if order.payment_state == result:
+            queue_email(order, OrderEmail.Kind.UNPAID, attempt)
         return
 
     contested = order.payment_attempts.exclude(pk=attempt.pk).filter(
@@ -252,6 +259,7 @@ def refund_payment(attempt, actor, *, seen, amount, reason, reference="", restoc
         order.save(update_fields=["payment_state"])
     elif order.payment_state == PaymentState.REVIEW:
         _settle_unsold(order, PaymentState.REFUNDED)
+    queue_email(order, OrderEmail.Kind.REFUNDED, attempt)
     return refund
 
 
@@ -267,6 +275,7 @@ def advance_delivery(order, actor, to=None):
     order.delivery_state = stage.state
     order.save(update_fields=["delivery_state"])
     DeliveryEvent.objects.create(order=order, state=stage.state, actor=actor)
+    queue_email(order, stage.state)
     return True
 
 

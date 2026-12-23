@@ -71,6 +71,9 @@
 .order-toast.is-warning { background: #7a4b12; }
 .order-toast.is-visible { opacity: 1; transform: none; }
 
+/* Order history rows are read-only, so Django's "Object (1)" caption above each one says nothing. */
+.model-order .inline-group td.original p { display: none; }
+.model-order .inline-group tr.has_original td { padding-top: 8px; }
 .settlement { max-width: 860px; }
 .settlement-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; margin: 0 0 1.2rem; }
 .settlement-facts dt { color: var(--body-quiet-color); font-size: .78rem; font-weight: 600; }

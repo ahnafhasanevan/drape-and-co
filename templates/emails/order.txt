@@ -1,0 +1,20 @@
+{% autoescape off %}{{ heading }}
+
+Hello {{ order.customer.first_name|default:order.customer.username }},
+
+{{ text }}{% if reason %}
+
+Reason: {{ reason }}{% endif %}
+
+Order {{ order.reference }}
+{% for line in order.lines.all %}- {{ line.product_name }}, {{ line.variant_label }} x {{ line.quantity }}: ৳{{ line.total|floatformat:2 }}
+{% endfor %}Delivery: ৳{{ order.delivery_fee|floatformat:2 }}
+Total: ৳{{ order.total|floatformat:2 }}
+
+{{ action }}:
+{{ url }}
+{% if simulated %}
+This is a demo order with a simulated payment. No money was charged.
+{% endif %}
+Drape & Co.
+{% endautoescape %}
