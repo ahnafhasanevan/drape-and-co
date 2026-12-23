@@ -3,6 +3,7 @@
   {% with attempt=order.open_attempt %}
     {% if attempt.release_due %}<small class="is-late">Stock hold ended {{ attempt.held_until|date:"j M, H:i" }}</small>
     {% elif attempt %}<small>Stock held until {{ attempt.held_until|date:"j M, H:i" }}</small>
+    {% elif to_settle and order.payment_state != 'review' %}<small class="is-late">Extra payment to settle</small>
     {% elif order.payment_state == 'expired' %}<small>Stock back on sale</small>{% endif %}
   {% endwith %}
 </span>

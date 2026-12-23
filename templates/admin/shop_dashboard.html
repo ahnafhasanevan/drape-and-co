@@ -82,9 +82,10 @@
           <div><dt>Unsuccessful</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=failed">{{ payments.failed }}</a></dd></div>
           <div><dt>Not paid in time</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=expired">{{ payments.expired }}</a></dd></div>
           <div><dt>Flagged for review</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?needs_review=yes">{{ payments.review }}</a></dd></div>
+          <div><dt>Refunded</dt><dd><a href="{% url 'admin:orders_order_changelist' %}?payment_state__exact=refunded">{{ payments.refunded }}</a></dd></div>
         </dl>
         <p class="dashboard-note">
-          Open an order to see its payment attempts.
+          {% if perms.orders.settle_payment %}Accept or refund a flagged payment from its order's menu.{% else %}Open an order to see its payment attempts.{% endif %}
           {% if perms.orders.change_order %}Use the SSLCOMMERZ check in Orders to reconcile selected sandbox payments.{% endif %}
         </p>
       </section>

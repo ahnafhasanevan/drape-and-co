@@ -58,20 +58,30 @@ Placing an order holds its stock for 30 minutes. The buyer sees the deadline on 
 
 To show this in a demo, set `UNPAID_ORDER_MINUTES=1` in the private `.env` and run `docker compose up -d --wait`. Place an order, leave the payment page, and watch the available count on the product page return within two minutes. `docker compose logs worker` lists each release. `docker compose exec web python manage.py release_unpaid_orders` runs one check by hand.
 
-If **Stock hold ended** stays in red on an order, the worker is stopped or SSLCOMMERZ could not be reached. Orders under payment review keep their stock until the payment is settled.
+If **Stock hold ended** stays in red on an order, the worker is stopped or SSLCOMMERZ could not be reached. Orders under payment review keep any stock they hold until the payment is settled.
+
+### Payment review and refunds
+
+1. **Flag a payment.** At checkout, choose **Simulate a flagged payment**. In sandbox mode, a payment is flagged when the amount or currency does not match, SSLCOMMERZ marks it as risky, it arrives after the order closed, or the customer paid twice.
+2. **Settle it.** In **Orders**, open **Settle** on the order's row and choose **Settle this payment**. The page shows the amount received and why the payment was flagged. **Accept payment and confirm order** uses the held stock, or takes it from the available stock if the hold has ended. An underpaid order, or one without enough stock, can only be refunded.
+3. **Cancel a paid order.** Open its menu, choose **Cancel and refund**, and enter a reason. Choose whether the items go back on sale. The box starts ticked while the parcel is still in the shop.
+
+The customer sees the amount, date, and reason on their order. A refunded order leaves the sales figures and the demand forecast, so an earlier period's total can go down. When a customer pays twice, refunding the extra payment does not change the order.
+
+Recording a refund does not send money. For an SSLCOMMERZ payment, make the refund in the merchant panel first and then enter its reference. The page shows the transaction ID to search for. Sellers can settle payments by default. For staff who should not, leave them out of the Seller group and give them individual permissions without **Can accept and refund payments**.
 
 ### SSLCOMMERZ sandbox
 
 The local default is `PAYMENT_MODE=simulator`. To use hosted sandbox checkout, set `PAYMENT_MODE=sandbox`, `SSL_STORE_ID`, `SSL_STORE_PASSWORD`, and `SSL_CALLBACK_ORIGIN` in the private `.env`. Use your own test-store credentials and an HTTPS callback origin with no path. Forward that HTTPS origin to the callback-only listener at `http://127.0.0.1:8090`. It accepts only the return and IPN paths. Configure the store's IPN URL as `<SSL_CALLBACK_ORIGIN>/payments/ssl/ipn/` and run `docker compose up -d --wait` to apply the environment changes. Use fictional shipping details and SSLCOMMERZ’s sandbox payment methods. [SSLCOMMERZ integration guide](https://developer.sslcommerz.com/doc/v4/index.html)
 
-The store checks the transaction reference, BDT amount, and risk status with SSLCOMMERZ before marking an order paid. An uncertain result remains pending or under review. A buyer who has opened the SSLCOMMERZ page gets 15 extra minutes, and the worker asks SSLCOMMERZ about the payment before releasing the stock. If SSLCOMMERZ cannot answer, the stock stays held. A payment that arrives after the release goes to review. Use **Check payment status** on the order page, or **Check payment with SSLCOMMERZ** in the order's menu in the seller workspace.
+The store checks the transaction reference, BDT amount, and risk status with SSLCOMMERZ before marking an order paid. An uncertain result remains pending or under review. A buyer who has opened the SSLCOMMERZ page gets 15 extra minutes, and the worker asks SSLCOMMERZ about the payment before releasing the stock. If SSLCOMMERZ cannot answer, the stock stays held. A payment that arrives after the release goes to review, where staff accept or refund it. Use **Check payment status** on the order page, or **Check payment with SSLCOMMERZ** in the order's menu in the seller workspace.
 
 ## Admin dashboard
 
 Use **Admin sign in** in the top right of the welcome page with a staff account. The [admin dashboard](https://localhost/admin/) links to product, stock, order, and storefront management. Use **Add product** to create a product and its first variant. Use **Stock and pricing** to edit a variant, including its on-hand quantity, price, photos, and try-on swatch. In **Products**, the archive and restore actions control whether shoppers can buy the item.
 
 - **Inventory** shows on-hand, reserved, and available units for each segment. Each active variant counts once. Checked and striped products in Deep colours are reported there.
-- **Sales and finance** show daily, weekly, and monthly trends and period-to-date totals in BDT. Changing the sales source or chart interval refreshes the dashboard in place. Recorded sales use the Dhaka date of payment confirmation. The CSV contains the selected trend intervals. The report shows gross paid receipts, with merchandise and delivery broken out.
+- **Sales and finance** show daily, weekly, and monthly trends and period-to-date totals in BDT. Changing the sales source or chart interval refreshes the dashboard in place. Recorded sales use the Dhaka date of payment confirmation. The CSV contains the selected trend intervals. The report shows gross paid receipts without refunded orders, with merchandise and delivery broken out.
 - **Payment assurance** lists real records from this checkout, including the simulator and sandbox. The review queue includes orders and payment attempts flagged for review. The existing SSLCOMMERZ reconciliation action verifies sandbox attempts.
 - **Forecast and restocking** estimates 28 days of unit demand and the merchandise value at current prices. It compares a moving average and a recency-weighted average on prior completed weeks and needs at least eight weeks of history with sales in three. Use **Recalculate** to refresh targets after changing lead time or buffer. Filter the reorder list by product name, SKU, or segment. The suggested quantity is the shortfall against demand during the entered supplier lead time and buffer. Account for any incoming supplier orders when using the suggestion.
 
@@ -97,7 +107,7 @@ docker compose exec web python manage.py test
 python scripts/check_local.py
 ```
 
-Django and Daphne serve the application, PostgreSQL stores orders and chat history, Redis supports login throttling and live chat, Caddy handles HTTPS, and a small worker releases stock from unpaid orders. Passwords use salted Argon2id. The tests cover account recovery, seller permissions, catalog filters, cart totals, concurrent stock reservations, the release of unpaid stock, order ownership, sandbox response handling, delivery transitions, and private WebSocket connections.
+Django and Daphne serve the application, PostgreSQL stores orders and chat history, Redis supports login throttling and live chat, Caddy handles HTTPS, and a small worker releases stock from unpaid orders. Passwords use salted Argon2id. The tests cover account recovery, seller permissions, catalog filters, cart totals, concurrent stock reservations, the release of unpaid stock, order ownership, sandbox response handling, payment review, refunds, delivery transitions, and private WebSocket connections.
 
 ## Project records
 

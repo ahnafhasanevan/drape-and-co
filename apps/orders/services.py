@@ -9,12 +9,13 @@ from apps.cart.models import Cart
 from apps.cart.services import CartError, Quote, QuoteLine, lock_variants, validate_quantity
 from apps.catalog.models import Variant
 
-from .models import DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttempt, PaymentState, StockHold
+from .models import DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttempt, PaymentState, Refund, StockHold
 from .stages import next_stage
 
 
 # These outcomes returned the stock, so the customer may try again while it lasts.
 RETRYABLE = (PaymentState.FAILED, PaymentState.EXPIRED)
+SETTLED = (PaymentState.PAID, PaymentState.REFUNDED)
 
 
 def payment_review_orders(orders):
@@ -81,46 +82,177 @@ def retry_order(order, mode):
     order.save(update_fields=["payment_state"])
 
 
-@transaction.atomic
-def record_payment(attempt, result):
+def _lock_payment(attempt):
+    # Every payment change locks the order first, then the attempt, then the variants.
     order = Order.objects.select_for_update().get(pk=attempt.order_id)
-    attempt = PaymentAttempt.objects.select_for_update().get(pk=attempt.pk)
-    if attempt.state == PaymentState.PAID or result == PaymentState.PENDING:
+    return order, PaymentAttempt.objects.select_for_update().get(pk=attempt.pk)
+
+
+def _close_holds(order, sold):
+    holds = list(order.stock_holds.all())
+    variants = lock_variants(hold.variant_id for hold in holds)
+    for hold in holds:
+        variant = variants[hold.variant_id]
+        variant.reserved -= hold.quantity
+        if sold:
+            variant.on_hand -= hold.quantity
+    Variant.objects.bulk_update(list(variants.values()), ["on_hand", "reserved"])
+    order.stock_holds.all().delete()
+
+
+def _flag(attempt, *notes):
+    attempt.state = PaymentState.REVIEW
+    for note in notes:
+        if note and note not in attempt.review_note:
+            attempt.review_note = f"{attempt.review_note} {note}".strip()[:300]
+    attempt.save()
+
+
+def _confirm(order, attempt, actor=None):
+    """Sell the held stock and start delivery."""
+    _close_holds(order, sold=True)
+    attempt.state = order.payment_state = PaymentState.PAID
+    attempt.save()
+    # Closing the other attempts makes a second payment show up for review instead of passing unseen.
+    order.payment_attempts.filter(state=PaymentState.PENDING).update(state=PaymentState.EXPIRED)
+    order.delivery_state = DeliveryState.CONFIRMED
+    order.save(update_fields=["payment_state", "delivery_state"])
+    DeliveryEvent.objects.create(order=order, state=DeliveryState.CONFIRMED, actor=actor)
+
+
+def _settle_unsold(order, outcome):
+    """After one attempt ends without a sale, follow the attempts still open or free the stock."""
+    still_open = set(order.payment_attempts.filter(
+        state__in=(PaymentState.REVIEW, PaymentState.PENDING),
+    ).values_list("state", flat=True))
+    if PaymentState.REVIEW in still_open:
+        order.payment_state = PaymentState.REVIEW
+    elif still_open:
+        order.payment_state = PaymentState.PENDING
+    else:
+        order.payment_state = outcome
+        _close_holds(order, sold=False)
+    order.save(update_fields=["payment_state"])
+
+
+@transaction.atomic
+def record_payment(attempt, result, evidence=None):
+    """Save one payment outcome. `evidence` holds what the gateway reported about it."""
+    order, attempt = _lock_payment(attempt)
+    if result == PaymentState.PENDING or attempt.state in SETTLED:
         return
-    if attempt.state in RETRYABLE:
-        # A late genuine gateway payment requires review after stock was released.
+    evidence = dict(evidence or {})
+    note = evidence.pop("review_note", "")
+    for field, value in evidence.items():
+        setattr(attempt, field, value)
+
+    if attempt.state in RETRYABLE or order.payment_state in SETTLED:
+        # Money for a payment that had closed. Its stock may be gone, so staff decide.
         if result in (PaymentState.PAID, PaymentState.REVIEW) and attempt.mode == PaymentAttempt.Mode.SANDBOX:
-            attempt.state = PaymentState.REVIEW
-            attempt.save(update_fields=["state"])
-            if order.payment_state != PaymentState.PAID:
+            settled = order.payment_state in SETTLED
+            _flag(attempt, note, "The order was already settled." if settled else "It arrived after the payment had closed.")
+            if not settled:
                 order.payment_state = PaymentState.REVIEW
                 order.save(update_fields=["payment_state"])
         return
-    if order.payment_state == PaymentState.PAID:
+
+    if result in RETRYABLE:
+        if result == PaymentState.EXPIRED and attempt.state != PaymentState.PENDING:
+            return
+        attempt.state = result
+        attempt.save()
+        _settle_unsold(order, result)
         return
-    if result == PaymentState.EXPIRED and order.payment_state != PaymentState.PENDING:
-        return  # A payment under review keeps its stock until staff settle it.
 
-    other_review = order.payment_attempts.exclude(pk=attempt.pk).filter(state=PaymentState.REVIEW).exists()
-    holds = list(order.stock_holds.order_by("variant_id"))
-    if other_review or (result == PaymentState.PAID and not holds):
-        result = PaymentState.REVIEW
-    if result == PaymentState.PAID or result in RETRYABLE:
-        variants = lock_variants(hold.variant_id for hold in holds)
-        for hold in holds:
-            variant = variants[hold.variant_id]
-            variant.reserved -= hold.quantity
-            if result == PaymentState.PAID:
-                variant.on_hand -= hold.quantity
-        Variant.objects.bulk_update(list(variants.values()), ["on_hand", "reserved"])
-        order.stock_holds.all().delete()
-    if result == PaymentState.PAID:
-        order.delivery_state = DeliveryState.CONFIRMED
-        DeliveryEvent.objects.create(order=order, state=DeliveryState.CONFIRMED)
+    contested = order.payment_attempts.exclude(pk=attempt.pk).filter(
+        state__in=(PaymentState.PENDING, PaymentState.REVIEW),
+    ).exists()
+    if result == PaymentState.PAID and not contested and order.stock_holds.exists():
+        _confirm(order, attempt)
+        return
+    _flag(attempt, note, "The customer has another open payment for this order." if contested else "")
+    order.payment_state = PaymentState.REVIEW
+    order.save(update_fields=["payment_state"])
 
-    order.payment_state = attempt.state = result
+
+class SettlementError(ValueError):
+    pass
+
+
+def acceptance_problem(order, attempt, variants=None):
+    """Why staff cannot accept a payment under review. Empty when they can."""
+    if attempt.state != PaymentState.REVIEW:
+        return "This payment was already settled."
+    if order.payment_state != PaymentState.REVIEW:
+        return "The order was already settled, so this extra payment can only be refunded."
+    if attempt.paid_amount is not None and attempt.paid_amount < order.total:
+        return f"The customer paid ৳{attempt.paid_amount} of ৳{order.total}. Refund it and ask them to order again."
+    if order.stock_holds.exists():
+        return ""
+    lines = list(order.lines.all())
+    if variants is None:
+        variants = Variant.objects.in_bulk([line.variant_id for line in lines if line.variant_id])
+    for line in lines:
+        variant = variants.get(line.variant_id)
+        left = variant.available if variant else 0
+        if left < line.quantity:
+            return f"{line} has {left} left and this order needs {line.quantity}. Add stock first, or refund the payment."
+    return ""
+
+
+def _require_settlement(actor):
+    if not actor.is_staff or not actor.has_perm("orders.settle_payment"):
+        raise PermissionDenied
+
+
+@transaction.atomic
+def accept_payment(attempt, actor):
+    """Confirm an order whose payment was under review."""
+    _require_settlement(actor)
+    order, attempt = _lock_payment(attempt)
+    held = order.stock_holds.exists()
+    lines = list(order.lines.all())
+    variants = {} if held else lock_variants(line.variant_id for line in lines if line.variant_id)
+    if problem := acceptance_problem(order, attempt, variants):
+        raise SettlementError(problem)
+    if not held:
+        for line in lines:
+            variants[line.variant_id].on_hand -= line.quantity
+        Variant.objects.bulk_update(list(variants.values()), ["on_hand"])
+    _confirm(order, attempt, actor)
+
+
+@transaction.atomic
+def refund_payment(attempt, actor, *, seen, amount, reason, reference="", restock=False):
+    """Record returned money. Refunding a paid order also cancels it.
+
+    `seen` is the state on the page that staff acted on. It stops a stale page from
+    cancelling an order that a colleague has just accepted.
+    """
+    _require_settlement(actor)
+    order, attempt = _lock_payment(attempt)
+    if attempt.state not in (PaymentState.REVIEW, PaymentState.PAID) or attempt.state != seen:
+        raise SettlementError("This payment changed after you opened the page. Check it again.")
+    if attempt.mode == PaymentAttempt.Mode.SANDBOX and not reference:
+        raise SettlementError("Refund the payment in SSLCOMMERZ first, then enter its refund reference.")
+    sold = attempt.state == PaymentState.PAID
+    attempt.state = PaymentState.REFUNDED
     attempt.save(update_fields=["state"])
-    order.save(update_fields=["payment_state", "delivery_state"])
+    refund = Refund.objects.create(
+        attempt=attempt, actor=actor, amount=amount, reason=reason, reference=reference, restocked=sold and restock,
+    )
+    if sold:
+        if restock:
+            lines = [line for line in order.lines.all() if line.variant_id]
+            variants = lock_variants(line.variant_id for line in lines)
+            for line in lines:
+                variants[line.variant_id].on_hand += line.quantity
+            Variant.objects.bulk_update(list(variants.values()), ["on_hand"])
+        order.payment_state = PaymentState.REFUNDED
+        order.save(update_fields=["payment_state"])
+    elif order.payment_state == PaymentState.REVIEW:
+        _settle_unsold(order, PaymentState.REFUNDED)
+    return refund
 
 
 @transaction.atomic

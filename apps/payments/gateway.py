@@ -9,7 +9,7 @@ from django.conf import settings
 from django.urls import reverse
 
 from apps.orders.models import PaymentAttempt, PaymentState
-from apps.orders.services import claim_gateway_start, record_payment
+from apps.orders.services import SETTLED, claim_gateway_start, record_payment
 
 
 logger = logging.getLogger(__name__)
@@ -111,31 +111,36 @@ def start_sandbox(attempt):
 def _validated_result(attempt, val_id):
     details = _request("/validator/api/validationserverAPI.php", {"val_id": val_id, "v": 1})
     if details.get("tran_id") != attempt.transaction_id or details.get("status") not in VALID:
-        return PaymentState.PENDING
+        return PaymentState.PENDING, {}
+    order, notes = attempt.order, []
+    reference = "".join(char for char in str(details.get("bank_tran_id") or "") if char.isprintable())
+    evidence = {"gateway_reference": reference[:80], "paid_amount": None}
+    if details.get("currency") != order.currency or details.get("currency_type") != order.currency:
+        notes.append("SSLCOMMERZ reported another currency.")
     try:
         amount = Decimal(str(details["amount"]))
-        currency_amount = Decimal(str(details["currency_amount"]))
-        if (
-            amount != attempt.order.total or currency_amount != attempt.order.total
-            or details.get("currency") != attempt.order.currency
-            or details.get("currency_type") != attempt.order.currency
-            or str(details.get("risk_level")) != "0"
-        ):
-            return PaymentState.REVIEW
+        matches = amount == order.total and Decimal(str(details["currency_amount"])) == order.total
+        if not notes and 0 <= amount < 10 ** 15:
+            evidence["paid_amount"] = amount.quantize(Decimal("0.01"))
+        if not matches:
+            notes.append("The amount SSLCOMMERZ reported does not match the order total.")
     except (KeyError, InvalidOperation):
-        return PaymentState.REVIEW
-    return PaymentState.PAID
+        notes.append("SSLCOMMERZ did not report a usable amount.")
+    if str(details.get("risk_level")) != "0":
+        notes.append("SSLCOMMERZ marked the payment as risky.")
+    evidence["review_note"] = " ".join(notes)
+    return PaymentState.REVIEW if notes else PaymentState.PAID, evidence
 
 
 def reconcile_attempt(attempt, val_id=""):
     """Record what SSLCOMMERZ knows. Returns whether it reports a payment for this attempt."""
     if attempt.mode != PaymentAttempt.Mode.SANDBOX or not configured():
         raise GatewayUnavailable
-    if attempt.state == PaymentState.PAID:
+    if attempt.state in SETTLED:
         return True
-    reported = bool(val_id)
+    reported, evidence = bool(val_id), {}
     if val_id:
-        result = _validated_result(attempt, val_id)
+        result, evidence = _validated_result(attempt, val_id)
     else:
         details = _request(
             "/validator/api/merchantTransIDvalidationAPI.php", {"tran_id": attempt.transaction_id, "v": 1},
@@ -154,11 +159,12 @@ def reconcile_attempt(attempt, val_id=""):
         reported = any(row.get("status") in VALID for row in rows)
         if len(validated_ids) > 1:
             result = PaymentState.REVIEW
+            evidence = {"review_note": f"SSLCOMMERZ reports {len(validated_ids)} payments for this transaction."}
         elif validated_ids:
-            result = _validated_result(attempt, validated_ids.pop())
+            result, evidence = _validated_result(attempt, validated_ids.pop())
         elif rows and all(row.get("status") in TERMINAL_FAILURE for row in rows):
             result = PaymentState.FAILED
         else:
             result = PaymentState.PENDING
-    record_payment(attempt, result)
+    record_payment(attempt, result, evidence)
     return reported

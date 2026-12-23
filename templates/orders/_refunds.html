@@ -1,0 +1,3 @@
+{% for refund in refunds %}
+  <p class="refund-note"><strong>৳{{ refund.amount|floatformat:2 }} refunded</strong> on <time datetime="{{ refund.created_at|date:'c' }}">{{ refund.created_at|date:"j M Y, H:i" }}</time>{% if refund.attempt.mode == 'simulator' %} (simulated){% endif %}. Reason: {{ refund.reason }}</p>
+{% endfor %}

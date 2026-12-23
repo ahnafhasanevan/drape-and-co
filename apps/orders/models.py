@@ -14,6 +14,7 @@ class PaymentState(models.TextChoices):
     FAILED = "failed", "Payment unsuccessful"
     EXPIRED = "expired", "Not paid in time"
     REVIEW = "review", "Payment under review"
+    REFUNDED = "refunded", "Refunded"
 
 
 class DeliveryState(models.TextChoices):
@@ -45,6 +46,7 @@ class Order(models.Model):
     class Meta:
         ordering = ["-created_at", "-pk"]
         indexes = [models.Index(fields=["customer", "-created_at"])]
+        permissions = [("settle_payment", "Can accept and refund payments")]
 
     @property
     def reference(self):
@@ -113,6 +115,10 @@ class PaymentAttempt(models.Model):
     state = models.CharField(max_length=12, choices=PaymentState.choices, default=PaymentState.PENDING)
     gateway_url = models.URLField(max_length=1000, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
+    # What the gateway reported, so staff can judge the payment and find it there.
+    paid_amount = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    gateway_reference = models.CharField(max_length=80, blank=True)
+    review_note = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -139,3 +145,17 @@ class PaymentAttempt(models.Model):
     @property
     def transaction_id(self):
         return b32encode(self.pk.bytes).decode("ascii").rstrip("=")
+
+
+class Refund(models.Model):
+    """Money returned for one payment. It is written once and never edited."""
+    attempt = models.OneToOneField(PaymentAttempt, on_delete=models.CASCADE, related_name="refund")
+    amount = models.DecimalField(max_digits=18, decimal_places=2)
+    reason = models.CharField(max_length=200)
+    reference = models.CharField(max_length=80, blank=True)
+    restocked = models.BooleanField(default=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]

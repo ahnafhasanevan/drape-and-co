@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
-from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.http import Http404, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import path, reverse
 from django.utils.decorators import method_decorator
@@ -11,8 +11,12 @@ from django.views.decorators.http import require_POST
 from apps.messaging.services import serves_inbox
 from apps.payments.gateway import GatewayUnavailable, reconcile_attempt
 
-from .models import DeliveryEvent, Order, OrderLine, PaymentAttempt, PaymentState
-from .services import RETRYABLE, advance_delivery, payment_review_orders
+from .forms import RefundForm
+from .models import DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttempt, PaymentState
+from .services import (
+    RETRYABLE, SETTLED, SettlementError, acceptance_problem, accept_payment, advance_delivery, payment_review_orders,
+    refund_payment,
+)
 from .stages import STAFF_LABELS, next_stage, staff_label, stage_number, stage_steps
 
 
@@ -101,7 +105,7 @@ def check_payments(orders):
     """Ask SSLCOMMERZ about every unpaid sandbox attempt. Returns (checked, unavailable)."""
     checked = unavailable = 0
     for order in orders:
-        for attempt in order.payment_attempts.filter(mode=PaymentAttempt.Mode.SANDBOX).exclude(state=PaymentState.PAID):
+        for attempt in order.payment_attempts.filter(mode=PaymentAttempt.Mode.SANDBOX).exclude(state__in=SETTLED):
             try:
                 reconcile_attempt(attempt)
             except GatewayUnavailable:
@@ -142,6 +146,10 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
         return [
             path("<uuid:reference>/stage/", self.admin_site.admin_view(self.stage_view), name="orders_order_stage"),
             path("<uuid:reference>/payment/", self.admin_site.admin_view(self.payment_view), name="orders_order_payment"),
+            path(
+                "<uuid:reference>/payments/", self.admin_site.admin_view(self.settlement_view),
+                name="orders_order_settlement",
+            ),
             *super().get_urls(),
         ]
 
@@ -161,7 +169,13 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
 
     @admin.display(description="Payment", ordering="payment_state")
     def payment(self, order):
-        return render_to_string("admin/orders/order/_payment.html", {"order": order})
+        return render_to_string("admin/orders/order/_payment.html", {
+            "order": order, "to_settle": self.needs_settlement(order),
+        })
+
+    @staticmethod
+    def needs_settlement(order):
+        return any(attempt.state == PaymentState.REVIEW for attempt in order.payment_attempts.all())
 
     @admin.display(description="Shipping stage", ordering="delivery_state")
     def shipping_stage(self, order):
@@ -172,7 +186,13 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
 
     @admin.display(description="Shipping stage")
     def delivery_stage(self, order):
-        return "Nothing to ship" if order.payment_state in RETRYABLE else staff_label(order.delivery_state)
+        if order.payment_state in RETRYABLE:
+            return "Nothing to ship"
+        if order.payment_state == PaymentState.REFUNDED and order.delivery_state != DeliveryState.DELIVERED:
+            return "Cancelled"
+        if order.payment_state == PaymentState.REVIEW:
+            return "On hold"
+        return staff_label(order.delivery_state)
 
     def render_cells(self, request, order, next_url, on_order_page=False):
         can_change = self.has_change_permission(request, order)
@@ -182,8 +202,9 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
             "process": render_to_string("admin/orders/order/_process.html", {
                 "order": order, "steps": stage_steps(order), "next_stage": next_stage(order),
                 "can_change": can_change, "can_message": serves_inbox(request.user), "next_url": next_url,
-                "on_order_page": on_order_page,
-                "can_check_payment": can_change and order.payment_state != PaymentState.PAID and any(
+                "on_order_page": on_order_page, "to_settle": self.needs_settlement(order),
+                "can_settle": request.user.has_perm("orders.settle_payment"),
+                "can_check_payment": can_change and order.payment_state not in SETTLED and any(
                     attempt.mode == PaymentAttempt.Mode.SANDBOX for attempt in order.payment_attempts.all()
                 ),
             }),
@@ -237,6 +258,49 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
         if unavailable or not checked:
             return self._processed(request, reference, "SSLCOMMERZ could not check this payment.", messages.WARNING)
         return self._processed(request, reference, "Payment checked with SSLCOMMERZ.", messages.SUCCESS)
+
+    def settlement_view(self, request, reference):
+        """Show an order's payments. Staff with permission accept or refund each one here."""
+        order = get_object_or_404(Order.objects.select_related("customer"), pk=reference)
+        if not self.has_view_permission(request, order) or not request.user.has_perm("orders.view_paymentattempt"):
+            raise PermissionDenied
+        can_settle = request.user.has_perm("orders.settle_payment")
+        attempts = list(order.payment_attempts.select_related("refund__actor"))
+        failed_form = None
+        if request.method == "POST":
+            if not can_settle:
+                raise PermissionDenied
+            attempt = next((item for item in attempts if str(item.pk) == request.POST.get("attempt")), None)
+            if attempt is None:
+                raise Http404
+            try:
+                if request.POST.get("decision") == "accept":
+                    accept_payment(attempt, request.user)
+                    self.message_user(request, f"Payment accepted. {order} is confirmed.", messages.SUCCESS)
+                    return redirect(request.path)
+                failed_form = RefundForm(request.POST, attempt=attempt, order=order)
+                if failed_form.is_valid():
+                    refund = refund_payment(attempt, request.user, **failed_form.cleaned_data)
+                    self.message_user(request, f"Refund of ৳{refund.amount} recorded.", messages.SUCCESS)
+                    return redirect(request.path)
+            except SettlementError as error:
+                self.message_user(request, str(error), messages.ERROR)
+                return redirect(request.path)
+        cards = []
+        for attempt in attempts:
+            form = None
+            if can_settle and attempt.state in (PaymentState.REVIEW, PaymentState.PAID):
+                posted = failed_form is not None and failed_form.prefix == str(attempt.pk)
+                form = failed_form if posted else RefundForm(attempt=attempt, order=order)
+            cards.append({
+                "attempt": attempt, "form": form, "refund": getattr(attempt, "refund", None),
+                "problem": acceptance_problem(order, attempt) if attempt.state == PaymentState.REVIEW else "",
+            })
+        return render(request, "admin/orders/order/payments.html", {
+            **self.admin_site.each_context(request), "title": f"Payments for {order}", "opts": self.opts,
+            "media": self.media, "order": order, "cards": cards, "stage_label": self.delivery_stage(order),
+            "stock_held": order.stock_holds.exists(),
+        })
 
     @admin.action(description="Move selected paid orders to their next shipping stage", permissions=["change"])
     def advance_orders(self, request, queryset):

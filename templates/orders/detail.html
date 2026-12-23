@@ -19,13 +19,16 @@
         {% elif order.payment_state == 'expired' %}
           <p>This order wasn’t paid in time, so its items went back on sale. You can retry while the items are available.</p>
         {% elif order.payment_state == 'review' %}
-          <p>Shop support is reviewing this payment. Contact the seller for help.</p>
+          <p>Shop support is reviewing this payment. They will confirm the order or refund you. Contact the seller for help.</p>
+        {% elif order.payment_state == 'refunded' %}
+          <p>{% if order.delivery_state == 'delivered' %}This order was refunded.{% else %}This order was cancelled and refunded.{% endif %}</p>
         {% elif attempt and not attempt.seconds_left %}
           <p>The time to pay has ended.{% if attempt.mode == 'sandbox' %} If you already paid, check the payment status.{% endif %}</p>
         {% else %}
           <p>Awaiting payment confirmation.</p>
           {% include "orders/_pay_by.html" with attempt=attempt only %}
         {% endif %}
+        {% include "orders/_refunds.html" with refunds=refunds only %}
         <div class="commerce-actions">
           {% if payment_enabled %}
             {% if order.payment_state == 'failed' or order.payment_state == 'expired' or order.open_attempt.release_due %}
@@ -35,7 +38,7 @@
                 <form method="post" action="{% url 'orders:payment' order.pk %}">{% csrf_token %}<button class="button" type="submit">Continue to payment</button></form>
               {% endif %}
             {% endif %}
-            {% if attempt.mode == 'sandbox' and order.payment_state != 'paid' %}
+            {% if attempt.mode == 'sandbox' and order.payment_state != 'paid' and order.payment_state != 'refunded' %}
               <form method="post" action="{% url 'orders:reconcile' order.pk %}">{% csrf_token %}<button class="button secondary" type="submit">Check payment status</button></form>
             {% endif %}
           {% endif %}

@@ -1,7 +1,12 @@
 <details class="order-menu" data-order-menu data-order-cell="process">
-  <summary class="order-menu-trigger" aria-label="{% if next_stage and can_change %}Process{% else %}Options for{% endif %} {{ order }}">{% if next_stage and can_change %}Process{% else %}Options{% endif %}</summary>
+  <summary class="order-menu-trigger" aria-label="{% if next_stage and can_change %}Process{% elif to_settle and can_settle %}Settle{% else %}Options for{% endif %} {{ order }}">{% if next_stage and can_change %}Process{% elif to_settle and can_settle %}Settle{% else %}Options{% endif %}</summary>
   <div class="order-menu-panel">
     <p class="order-menu-title">{{ order }}</p>
+    {% if to_settle and can_settle %}
+      <a class="order-menu-settle" href="{% url 'admin:orders_order_settlement' order.pk %}"><strong>{% if order.payment_state == 'review' %}Settle this payment{% else %}Settle the extra payment{% endif %}</strong>
+        <small>Accept it or refund it</small></a>
+    {% endif %}
+    {% if order.payment_state != 'refunded' %}
     <ol class="order-menu-steps">
       {% for step in steps %}
         <li class="is-{{ step.status }}{% if step.is_next %} is-next{% endif %}">
@@ -18,7 +23,10 @@
         </li>
       {% endfor %}
     </ol>
+    {% endif %}
     {% if order.payment_state == 'expired' %}<p class="order-menu-note">The customer did not pay in time, so the stock is back on sale. They can still retry.</p>
+    {% elif order.payment_state == 'refunded' %}<p class="order-menu-note">This order was refunded.</p>
+    {% elif order.payment_state == 'review' %}<p class="order-menu-note">Shipping starts once this payment is accepted.</p>
     {% elif order.payment_state != 'paid' %}<p class="order-menu-note">Shipping starts once the payment is confirmed.</p>{% endif %}
     <div class="order-menu-links">
       {% if can_check_payment %}
@@ -27,6 +35,8 @@
       {% if can_message %}
         <button type="submit" formaction="{% url 'admin:messaging_conversation_order' order.pk %}">Message customer</button>
       {% endif %}
+      {% if order.payment_state == 'paid' and can_settle %}<a href="{% url 'admin:orders_order_settlement' order.pk %}">Cancel and refund</a>
+      {% elif order.payment_state == 'refunded' and can_settle %}<a href="{% url 'admin:orders_order_settlement' order.pk %}">View refund</a>{% endif %}
       {% if not on_order_page %}<a href="{% url 'admin:orders_order_change' order.pk %}">View order details</a>{% endif %}
     </div>
   </div>

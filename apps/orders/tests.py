@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.management import call_command
 from django.db import close_old_connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
@@ -19,9 +20,13 @@ from apps.cart.services import CartError, quote_cart
 from apps.catalog.models import Variant
 from apps.payments.gateway import GatewayUnavailable, start_sandbox
 from apps.payments.release import release_overdue, release_unpaid_orders
+from apps.shop_admin.reporting import confirmed_sales
 
-from .models import DeliveryState, Order, PaymentAttempt, PaymentState
-from .services import advance_delivery, claim_gateway_start, place_order, record_payment
+from .models import DeliveryState, Order, PaymentAttempt, PaymentState, Refund
+from .services import (
+    SettlementError, accept_payment, advance_delivery, claim_gateway_start, place_order, record_payment, refund_payment,
+    retry_order,
+)
 
 
 SHIPPING = {
@@ -32,6 +37,14 @@ SHIPPING = {
 
 # The tests keep these times even when .env shortens the window for a demo.
 HOLD_TIMES = {"UNPAID_ORDER_WINDOW": timedelta(minutes=30), "GATEWAY_GRACE": timedelta(minutes=15)}
+
+
+def settle(browser, attempt, decision="refund", **fields):
+    """Submit the settlement page as staff do. The page supplies the state they saw."""
+    url = reverse("admin:orders_order_settlement", args=[attempt.order_id])
+    values = {"seen": attempt.state, "amount": "1560.00", "reason": "Test reason", **fields}
+    data = {f"{attempt.pk}-{name}": value for name, value in values.items()}
+    return browser.post(url, {"attempt": attempt.pk, "decision": decision, **data}, secure=True, follow=True)
 
 
 def age(attempt, minutes):
@@ -49,6 +62,7 @@ class ShoppingTests(TestCase):
         cls.other = users.create_user("other", "other@example.test")
         cls.seller = users.create_user("seller", "seller@example.test")
         call_command("setup_shop_roles", seller="seller", stdout=StringIO())
+        cls.seller.refresh_from_db()
 
     def add(self, quantity=2):
         return self.client.post(reverse("cart:add"), {"sku": "DRP-001-IND", "quantity": quantity}, secure=True)
@@ -257,6 +271,114 @@ class ShoppingTests(TestCase):
         self.assertEqual(release_unpaid_orders(), (0, 0))
         self.assert_stock(10, 0)
 
+    def test_flagged_payment_is_accepted_once_and_starts_delivery(self):
+        order, payment, _ = self.place()
+        attempt = order.payment_attempts.get()
+        self.client.post(payment.url, {"outcome": "review"}, secure=True)
+        attempt.refresh_from_db()
+        self.assert_stock(12, 2)
+        self.assertContains(self.client.get(order.get_absolute_url(), secure=True), "reviewing this payment")
+        staff = Client()
+        staff.force_login(self.seller)
+        settlement = reverse("admin:orders_order_settlement", args=[order.pk])
+        orders = staff.get(reverse("admin:orders_order_changelist"), secure=True)
+        self.assertContains(orders, settlement)
+        self.assertContains(orders, '<span class="order-stage-label">On hold</span>', html=True)
+        page = staff.get(settlement, secure=True)
+        self.assertContains(page, "Simulated risk flag.")
+        self.assertContains(page, "The items are still held for this customer.")
+
+        self.assertContains(settle(staff, attempt, "accept"), "Payment accepted.")
+        self.assertContains(settle(staff, attempt, "accept"), "This payment was already settled.")
+        order.refresh_from_db()
+        self.assertEqual((order.payment_state, order.delivery_state), (PaymentState.PAID, DeliveryState.CONFIRMED))
+        self.assertEqual(order.delivery_events.get().actor, self.seller)
+        self.assert_stock(10, 0)
+        self.assertContains(self.client.get(order.get_absolute_url(), secure=True), "Order Placed / Confirmed")
+
+    def test_refunding_a_flagged_payment_frees_its_stock_and_tells_the_customer_why(self):
+        order, payment, _ = self.place()
+        attempt = order.payment_attempts.get()
+        self.client.post(payment.url, {"outcome": "review"}, secure=True)
+        attempt.refresh_from_db()
+        staff = Client()
+        staff.force_login(self.seller)
+        self.assertContains(settle(staff, attempt, reason=""), "This field is required.")
+        self.assertContains(settle(staff, attempt, amount="1560.01"), "less than or equal to 1560.00")
+        self.assertFalse(Refund.objects.exists())
+        self.assertContains(settle(staff, attempt, reason="We could not verify it"), "Refund of ৳1560.00 recorded.")
+        order.refresh_from_db()
+        self.assertEqual(order.payment_state, PaymentState.REFUNDED)
+        self.assert_stock(12, 0)
+        page = self.client.get(order.get_absolute_url(), secure=True)
+        self.assertContains(page, "This order was cancelled and refunded.")
+        self.assertContains(page, "We could not verify it")
+        self.assertNotContains(page, "Simulated risk flag.")
+        self.assertNotContains(page, "Retry payment")
+        self.client.post(reverse("orders:retry", args=[order.pk]), secure=True)
+        self.assertEqual(order.payment_attempts.count(), 1)
+
+    def test_paid_order_can_be_cancelled_before_or_refunded_after_delivery(self):
+        staff = Client()
+        staff.force_login(self.seller)
+        for stages, restock, on_hand, customer_text in (
+            (1, True, 12, "This order was cancelled and refunded."), (3, False, 10, "This order was refunded."),
+        ):
+            Order.objects.all().delete()
+            order, payment, _ = self.place()
+            self.client.post(payment.url, {"outcome": "success"}, secure=True)
+            for _ in range(stages):
+                advance_delivery(order, self.seller)
+            order.refresh_from_db()
+            attempt = order.payment_attempts.get()
+            page = staff.get(reverse("admin:orders_order_settlement", args=[order.pk]), secure=True)
+            self.assertEqual(page.context["cards"][0]["form"].initial["restock"], restock)
+            self.assertEqual(confirmed_sales().count(), 1)
+            settle(staff, attempt, **({"restock": "on"} if restock else {}))
+            self.assert_stock(on_hand, 0)
+            self.assertEqual(confirmed_sales().count(), 0)
+            self.assertFalse(advance_delivery(order, self.seller))
+            self.assertContains(self.client.get(order.get_absolute_url(), secure=True), customer_text)
+            self.assertContains(self.client.get(reverse("orders:history"), secure=True), "Refunded")
+            orders = staff.get(reverse("admin:orders_order_changelist"), secure=True)
+            self.assertContains(orders, "View refund")
+            self.assertNotContains(orders, "Upcoming")
+
+    def test_stale_page_cannot_cancel_an_order_a_colleague_accepted(self):
+        order, payment, _ = self.place()
+        attempt = order.payment_attempts.get()
+        self.client.post(payment.url, {"outcome": "review"}, secure=True)
+        attempt.refresh_from_db()
+        accept_payment(attempt, self.seller)
+        staff = Client()
+        staff.force_login(self.seller)
+        self.assertContains(settle(staff, attempt), "This payment changed after you opened the page.")
+        order.refresh_from_db()
+        self.assertEqual(order.payment_state, PaymentState.PAID)
+        self.assertFalse(Refund.objects.exists())
+
+    def test_settling_needs_its_own_permission(self):
+        order, payment, _ = self.place()
+        attempt = order.payment_attempts.get()
+        self.client.post(payment.url, {"outcome": "review"}, secure=True)
+        attempt.refresh_from_db()
+        url = reverse("admin:orders_order_settlement", args=[order.pk])
+        self.assertEqual(self.client.get(url, secure=True).status_code, 302)
+        packer = get_user_model().objects.create_user("packer", "packer@example.test", is_staff=True)
+        packer.user_permissions.set(Permission.objects.filter(codename__in=("view_order", "change_order")))
+        staff = Client()
+        staff.force_login(packer)
+        self.assertEqual(staff.get(url, secure=True).status_code, 403)
+        self.assertNotContains(staff.get(reverse("admin:orders_order_changelist"), secure=True), url)
+        packer.user_permissions.add(Permission.objects.get(codename="view_paymentattempt"))
+        viewed = staff.get(url, secure=True)
+        self.assertContains(viewed, "Simulated risk flag.")
+        self.assertNotContains(viewed, 'name="decision"')
+        self.assertEqual(settle(staff, attempt).status_code, 403)
+        self.assertEqual(settle(staff, attempt, "accept").status_code, 403)
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.state, PaymentState.REVIEW)
+
     def test_late_customer_is_served_before_the_worker_runs(self):
         order, _, _ = self.place()
         age(order.payment_attempts.get(), 31)
@@ -447,6 +569,112 @@ class SandboxContractTests(TestCase):
         self.assert_order(PaymentState.REVIEW, 12, 2)
         provider.assert_not_called()
 
+    def seller(self):
+        user = get_user_model().objects.create_user("gateway-seller", "seller@example.test")
+        call_command("setup_shop_roles", seller="gateway-seller", stdout=StringIO())
+        user.refresh_from_db()
+        return user
+
+    def pay(self, provider, attempt, **changes):
+        provider.side_effect = [self.validation(tran_id=attempt.transaction_id, **changes)]
+        self.client.post(
+            reverse("payments:ipn"), {"tran_id": attempt.transaction_id, "val_id": "fixture"}, secure=True,
+        )
+        attempt.refresh_from_db()
+
+    @patch("apps.payments.gateway._request")
+    def test_late_payment_is_accepted_only_while_the_stock_lasts(self, provider):
+        staff = Client()
+        staff.force_login(self.seller())
+        record_payment(self.attempt, PaymentState.EXPIRED)
+        Variant.objects.filter(pk=self.variant.pk).update(on_hand=1)
+        self.pay(provider, self.attempt, bank_tran_id="BANK-7")
+        self.assertEqual((self.attempt.paid_amount, self.attempt.gateway_reference), (Decimal("1560.00"), "BANK-7"))
+        page = settle(staff, self.attempt, "accept")
+        self.assertContains(page, "has 1 left and this order needs 2.")
+        self.assertContains(page, "It arrived after the payment had closed.")
+        self.assertContains(page, "BANK-7")
+        self.assert_order(PaymentState.REVIEW, 1, 0)
+        Variant.objects.filter(pk=self.variant.pk).update(on_hand=5)
+        settle(staff, self.attempt, "accept")
+        self.assert_order(PaymentState.PAID, 3, 0)
+
+    @patch("apps.payments.gateway._request")
+    def test_underpaid_order_can_only_be_refunded_with_a_gateway_reference(self, provider):
+        staff = Client()
+        staff.force_login(self.seller())
+        self.pay(provider, self.attempt, amount="1.00", currency_amount="1.00")
+        self.assertContains(settle(staff, self.attempt, "accept"), "The customer paid ৳1.00 of ৳1560.00.")
+        self.assertContains(settle(staff, self.attempt, amount="1.00"), "This field is required.")
+        self.assert_order(PaymentState.REVIEW, 12, 2)
+        settle(staff, self.attempt, amount="1.00", reference="REF-1")
+        self.assert_order(PaymentState.REFUNDED, 12, 0)
+        self.assertEqual(Refund.objects.get().reference, "REF-1")
+        # A repeated notification for the refunded payment changes nothing.
+        self.pay(provider, self.attempt)
+        self.assert_order(PaymentState.REFUNDED, 12, 0)
+
+    @patch("apps.payments.gateway._request")
+    def test_unusable_gateway_details_go_to_review_without_an_amount(self, provider):
+        for changes in ({"amount": "NaN"}, {"amount": "sNaN"}, {"amount": "Infinity"}, {"currency": "USD"}, {"amount": None}):
+            with self.subTest(**changes):
+                PaymentAttempt.objects.filter(pk=self.attempt.pk).update(state=PaymentState.PENDING, review_note="")
+                Order.objects.filter(pk=self.order.pk).update(payment_state=PaymentState.PENDING)
+                self.pay(provider, self.attempt, **changes)
+                self.assertEqual((self.attempt.state, self.attempt.paid_amount), (PaymentState.REVIEW, None))
+                self.assertIn("SSLCOMMERZ reported another" if "currency" in changes else "amount", self.attempt.review_note)
+
+    @patch("apps.payments.gateway._request")
+    def test_customer_who_pays_twice_gets_the_extra_payment_back_and_keeps_the_order(self, provider):
+        staff = Client()
+        staff.force_login(self.seller())
+        record_payment(self.attempt, PaymentState.EXPIRED)
+        retry_order(self.order, "sandbox")
+        second = self.order.payment_attempts.first()
+        self.pay(provider, second)
+        self.pay(provider, self.attempt)
+        self.assert_order(PaymentState.PAID, 10, 0)
+        self.assertEqual(self.attempt.state, PaymentState.REVIEW)
+        self.assertContains(staff.get(reverse("admin:orders_order_changelist"), secure=True), "Extra payment to settle")
+        self.assertContains(settle(staff, self.attempt, "accept"), "this extra payment can only be refunded")
+        settle(staff, self.attempt, reference="REF-2", reason="You paid twice")
+        self.assert_order(PaymentState.PAID, 10, 0)
+        page = self.client.get(self.order.get_absolute_url(), secure=True)
+        self.assertContains(page, "You paid twice")
+        self.assertContains(page, "Order Placed / Confirmed")
+
+    @patch("apps.payments.gateway._request")
+    def test_settling_one_payment_accounts_for_another_that_is_still_open(self, provider):
+        seller = self.seller()
+        record_payment(self.attempt, PaymentState.EXPIRED)
+        retry_order(self.order, "sandbox")
+        second = self.order.payment_attempts.first()
+        self.pay(provider, self.attempt)
+        # The gateway repeats notifications. That must not confirm a late payment with the retry's stock.
+        self.pay(provider, self.attempt)
+        self.assert_order(PaymentState.REVIEW, 12, 2)
+
+        refund_payment(self.attempt, seller, seen="review", amount=1560, reason="Late", reference="REF-3")
+        self.assert_order(PaymentState.PENDING, 12, 2)  # The retry is still waiting for payment.
+        PaymentAttempt.objects.filter(pk=self.attempt.pk).update(state=PaymentState.REVIEW)
+        Order.objects.filter(pk=self.order.pk).update(payment_state=PaymentState.REVIEW)
+        accept_payment(self.attempt, seller)
+        self.assert_order(PaymentState.PAID, 10, 0)
+        self.pay(provider, second)
+        self.assertEqual(second.state, PaymentState.REVIEW)
+        self.assert_order(PaymentState.PAID, 10, 0)
+
+    @patch("apps.payments.gateway._request")
+    def test_failed_retry_leaves_the_payment_under_review_and_its_stock(self, provider):
+        record_payment(self.attempt, PaymentState.EXPIRED)
+        retry_order(self.order, "sandbox")
+        second = self.order.payment_attempts.first()
+        self.pay(provider, self.attempt)
+        record_payment(second, PaymentState.FAILED)
+        second.refresh_from_db()
+        self.assertEqual(second.state, PaymentState.FAILED)
+        self.assert_order(PaymentState.REVIEW, 12, 2)
+
     @patch("apps.payments.release.record_payment")
     def test_one_faulty_order_does_not_block_the_others(self, record):
         cart = Cart.objects.get(customer=self.customer)
@@ -500,6 +728,42 @@ class StockCompetitionTests(TransactionTestCase):
                 (PaymentState.PAID, 4, 0), (PaymentState.EXPIRED, 5, 0),
             ))
             self.assertFalse(order.stock_holds.exists())
+
+    def test_two_staff_settling_the_same_payment_count_it_once(self):
+        call_command("seed_demo", stdout=StringIO())
+        variant = Variant.objects.get(sku="DRP-001-IND")
+        user = get_user_model().objects.create_user("payer", "payer@example.test")
+        staff = get_user_model().objects.create_superuser("settler", "settler@example.test")
+        cart = Cart.objects.create(customer=user)
+
+        def refund(attempt):
+            refund_payment(attempt, staff, seen="review", amount=attempt.order.total, reason="Race")
+
+        def run(task):
+            close_old_connections()
+            try:
+                start.wait()
+                task(PaymentAttempt.objects.select_related("order").get(pk=attempt.pk))
+                return True
+            except SettlementError:
+                return False
+            finally:
+                close_old_connections()
+
+        for tasks in [(lambda attempt: accept_payment(attempt, staff), refund), (refund, refund)] * 4:
+            Variant.objects.filter(pk=variant.pk).update(on_hand=5, reserved=0)
+            CartItem.objects.create(cart=cart, variant=variant, quantity=1)
+            order = place_order(user, cart, SHIPPING, uuid4(), quote_cart(cart).fingerprint, "simulator")
+            attempt = order.payment_attempts.get()
+            record_payment(attempt, PaymentState.REVIEW)
+            start = Barrier(2, timeout=5)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                self.assertEqual(sum(pool.map(run, tasks)), 1)
+            order.refresh_from_db()
+            variant.refresh_from_db()
+            sold = order.payment_state == PaymentState.PAID
+            self.assertEqual((variant.on_hand, variant.reserved), (4 if sold else 5, 0))
+            self.assertEqual(Refund.objects.filter(attempt=attempt).count(), 0 if sold else 1)
 
     def test_two_checkout_requests_cannot_both_reserve_last_unit(self):
         call_command("seed_demo", stdout=StringIO())

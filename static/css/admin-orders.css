@@ -2,6 +2,7 @@
 .order-payment { display: inline-block; padding: .15rem .55rem; border-radius: 1rem; background: var(--darkened-bg); white-space: nowrap; }
 .order-payment.is-paid { background: #dcebe2; color: #1d4d3a; }
 .order-payment.is-failed { background: #f6dfda; color: #82291f; }
+.order-payment.is-refunded { background: #dde5f0; color: #28415f; }
 .order-payment.is-expired { background: #e6e3dc; color: #4a4740; }
 .order-payment.is-review { background: #f8e8c8; color: #6b4709; }
 .order-payment-cell { display: grid; justify-items: start; gap: .3rem; }
@@ -51,6 +52,9 @@
 .order-menu-steps button:hover small { color: inherit; }
 .order-menu-steps .is-upcoming:not(.is-next) strong { color: var(--body-quiet-color); font-weight: 500; }
 .order-menu-panel .order-menu-note { margin: .5rem; color: var(--body-quiet-color); font-size: .8rem; }
+.order-menu-panel a.order-menu-settle { display: grid; gap: .1rem; margin: 0 0 .5rem; padding: .6rem .75rem; border: 1px solid #a8691b; border-radius: 6px; background: #f8e8c8; color: #4d3206; text-decoration: none; transition: background .18s; }
+.order-menu-panel a.order-menu-settle:is(:hover, :focus) { background: #f1d9a6; color: #4d3206; }
+.order-menu-panel .order-menu-settle small { color: inherit; }
 .order-menu-links { display: grid; margin-top: .5rem; padding-top: .4rem; border-top: 1px solid var(--hairline-color); }
 .order-menu-links :is(button, a) { padding: .5rem .6rem; border: 0; border-radius: 5px; background: transparent; color: var(--link-fg); font: 600 .82rem/1.4 var(--font-family-primary); text-align: left; text-decoration: none; cursor: pointer; transition: background .18s; }
 .order-menu-links :is(button, a):hover { background: var(--darkened-bg); }
@@ -67,6 +71,29 @@
 .order-toast.is-warning { background: #7a4b12; }
 .order-toast.is-visible { opacity: 1; transform: none; }
 
+.settlement { max-width: 860px; }
+.settlement-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; margin: 0 0 1.2rem; }
+.settlement-facts dt { color: var(--body-quiet-color); font-size: .78rem; font-weight: 600; }
+.settlement-facts dd { margin: .15rem 0 0; font-size: 1rem; font-weight: 650; }
+.settlement-card { margin: 0 0 1rem; padding: 1.1rem 1.2rem; border: 1px solid var(--hairline-color); border-radius: 8px; background: var(--body-bg); }
+.settlement-card header { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; }
+.settlement-card header strong { font-size: 1rem; }
+.settlement-card :is(header small, form > small, .help, .helptext) { color: var(--body-quiet-color); }
+.settlement-card p { margin: .8rem 0 0; }
+.settlement-card code { overflow-wrap: anywhere; }
+.settlement-note { padding: .65rem .8rem; border-radius: 6px; background: #f8e8c8; color: #4d3206; }
+.settlement-blocked { padding: .65rem .8rem; border-radius: 6px; background: #f6dfda; color: #82291f; }
+.settlement-card form { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .9rem; margin-top: 1rem; }
+.settlement-card .button { padding: .6rem 1.1rem; border-radius: 5px; font-weight: 650; }
+.settlement-refund { margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--hairline-color); }
+.settlement-refund summary { width: max-content; max-width: 100%; color: var(--link-fg); font-weight: 650; cursor: pointer; }
+.settlement-refund form { display: grid; justify-items: start; gap: .3rem; margin-top: .4rem; }
+.settlement-refund label { display: inline-block; width: auto; margin-right: .4rem; font-weight: 650; }
+.settlement-refund :is(input[type="text"], input[type="number"]) { display: block; box-sizing: border-box; width: min(26rem, 100%); min-height: 38px; margin: .25rem 0; }
+.settlement-refund .helptext { display: block; }
+.settlement-refund form p { width: 100%; }
+.settlement-card .settlement-danger { margin-top: .9rem; background: #8f2f22; color: #fff; }
+.settlement-card .settlement-danger:is(:hover, :focus) { background: #74241a; }
 .order-progress { display: flex; align-items: start; flex-wrap: wrap; gap: 1rem; margin: 0 0 1.4rem; padding: 1rem; border: 1px solid var(--hairline-color); border-radius: 8px; background: var(--darkened-bg); }
 .order-progress .order-progress-steps { flex: 1 1 34rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .75rem; margin: 0; padding: 0; }
 .order-progress-steps li { display: grid; align-content: start; gap: .15rem; margin: 0; padding-top: .6rem; border-top: 4px solid var(--border-color); list-style: none; }

@@ -4,6 +4,7 @@
   {% if steps %}
     <form class="order-progress" method="post">
       {% csrf_token %}
+      {% if original.payment_state != 'refunded' %}
       <ol class="order-progress-steps">
         {% for step in steps %}
           <li class="is-{{ step.status }}" {% if step.status == 'current' %}aria-current="step"{% endif %}>
@@ -14,6 +15,7 @@
           </li>
         {% endfor %}
       </ol>
+      {% endif %}
       {{ process_menu }}
     </form>
   {% endif %}

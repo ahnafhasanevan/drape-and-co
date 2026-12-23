@@ -15,7 +15,7 @@ from apps.payments.gateway import GatewayUnavailable, configured, reconcile_atte
 from apps.payments.release import release_overdue
 
 from .forms import ShippingForm
-from .models import Order, PaymentAttempt, PaymentState
+from .models import Order, PaymentAttempt, PaymentState, Refund
 from .services import place_order, retry_order
 from .stages import STAGES, stage_number, stage_steps
 
@@ -153,6 +153,7 @@ def detail(request, reference):
             configured() and attempt and attempt.mode == settings.PAYMENT_MODE
         ),
         "steps": stage_steps(order, order.delivery_events.all()),
+        "refunds": Refund.objects.filter(attempt__order=order).select_related("attempt"),
         "stage_note": STAGES[reached - 1].customer_note if reached else "",
     })
 
