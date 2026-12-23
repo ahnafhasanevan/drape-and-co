@@ -1,7 +1,7 @@
 <section id="planning" class="dashboard-panel" aria-labelledby="dashboard-planning-title">
   <div class="dashboard-panel-head">
     <div><h2 id="dashboard-planning-title">Forecast and restocking</h2>
-      <p>{{ plan.days }}-day demand estimate · {% if filters.source == "demo" %}Sample history{% else %}Recorded orders{% endif %}</p></div>
+      <p>{{ plan.days }}-day demand estimate · {% if filters.source == "demo" %}Sample history{% elif filters.source == "combined" %}Orders and sample purchases{% else %}Recorded orders{% endif %}</p></div>
   </div>
   <form method="get" action="{% url 'admin:index' %}#planning" class="dashboard-filters dashboard-plan-filters" data-dashboard-form>
     <input type="hidden" name="source" value="{{ filters.source }}">

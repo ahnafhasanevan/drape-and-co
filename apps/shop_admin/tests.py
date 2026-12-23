@@ -4,6 +4,7 @@ from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client, SimpleTestCase, TestCase
@@ -11,7 +12,9 @@ from django.urls import reverse
 
 from apps.accounts.roles import setup_seller_group
 from apps.catalog.models import Category, Product, Variant
-from apps.orders.models import DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttempt, PaymentState
+from apps.orders.models import (
+    DeliveryEvent, DeliveryState, Order, OrderLine, PaymentAttempt, PaymentState, SamplePurchase, SamplePurchaseLine,
+)
 
 from .forecasting import estimate_demand, restock_quantity
 from .reporting import recorded_history
@@ -227,3 +230,73 @@ class DashboardTests(TestCase):
             self.assertEqual(self.client.get(product.get_absolute_url()).status_code, 200 if active else 404)
             detail = self.client.get(reverse("admin:catalog_product_change", args=[product.pk]))
             (self.assertContains if active else self.assertNotContains)(detail, "View on site")
+
+    def test_sample_purchases_feed_the_forecast_and_touch_nothing_else(self):
+        today = date(2026, 12, 24)
+        variant = Variant.objects.get(sku="DRP-001-IND")
+        order = self.make_order(PaymentState.PAID)
+        event = DeliveryEvent.objects.create(order=order, state=DeliveryState.CONFIRMED)
+        DeliveryEvent.objects.filter(pk=event.pk).update(created_at=datetime(2026, 12, 10, 6, tzinfo=utc_timezone.utc))
+        OrderLine.objects.create(order=order, variant=variant, product_name="Lungi", variant_label="Indigo",
+                                 sku=variant.sku, price=400, quantity=2)
+        self.client.force_login(self.seller)
+
+        def others():
+            models = [model for model in apps.get_models() if model.__name__ not in (
+                "SamplePurchase", "SamplePurchaseLine", "Session",
+            )]
+            return {model: sorted(map(repr, model.objects.values_list())) for model in models}
+
+        def dashboard(**query):
+            with patch("django.utils.timezone.localdate", return_value=today):
+                return self.client.get(reverse("admin:index"), query)
+
+        def seed(*arguments):
+            with patch("django.utils.timezone.localdate", return_value=today):
+                call_command("seed_sales", *arguments, stdout=StringIO())
+
+        recorded = dashboard(source="recorded")
+        before = others()
+        self.assertEqual(recorded.context["plan"]["eligible"], 0)
+        self.assertEqual(dashboard(source="combined").context["filters"]["source"], "recorded")
+
+        seed()
+        count = SamplePurchase.objects.count()
+        self.assertGreater(count, 3000)
+        days = set(SamplePurchase.objects.values_list("bought_at__date", flat=True))
+        self.assertEqual((min(days), max(days), len(days)), (date(2026, 7, 1), date(2026, 12, 23), 176))
+        lines = set(SamplePurchaseLine.objects.values_list("purchase__number", "variant__sku", "quantity"))
+        seed()
+        self.assertEqual(SamplePurchase.objects.count(), count)
+        self.assertEqual(others(), before)
+
+        combined = dashboard()
+        self.assertEqual(combined.context["filters"]["source"], "combined")
+        self.assertContains(combined, "fictional sample purchases, 1 Jul to 23 Dec 2026")
+        self.assertGreater(combined.context["plan"]["eligible"], 45)
+        self.assertGreater(combined.context["plan"]["reorder_units"], 0)
+        after = dashboard(source="recorded")
+        for key in ("sales", "plan", "payments", "open_orders"):
+            self.assertEqual(str(after.context[key]), str(recorded.context[key]))
+        month = combined.context["sales"]["month"]
+        start = datetime(2026, 11, 30, 18, tzinfo=utc_timezone.utc)  # 1 December in Dhaka
+        samples = SamplePurchase.objects.filter(bought_at__gte=start)
+        sold = SamplePurchaseLine.objects.filter(purchase__in=samples)
+        self.assertEqual(month.orders, samples.count() + 1)
+        self.assertEqual(month.units, sum(line.quantity for line in sold) + 2)
+        self.assertEqual(month.gross, sum(line.price * line.quantity for line in sold) + 60 * samples.count() + 860)
+        with patch("django.utils.timezone.localdate", return_value=today):
+            csv_file = self.client.get(reverse("admin:sales_csv"), {"period": "month"}).content.decode()
+        self.assertIn(f"combined,2026-12-01,2026-12-24,{month.orders},{month.units}", csv_file)
+
+        listing = reverse("admin:orders_samplepurchase_changelist")
+        self.assertContains(self.client.get(listing), "fictional")
+        self.assertEqual(self.client.get(reverse("admin:orders_samplepurchase_add")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("admin:orders_order_changelist")).context["cl"].result_count, 1)
+
+        seed("--clear")
+        self.assertFalse(SamplePurchaseLine.objects.exists())
+        self.assertEqual(others(), before)
+        self.assertEqual(dashboard().context["filters"]["source"], "recorded")
+        seed()  # The same history comes back.
+        self.assertEqual(lines, set(SamplePurchaseLine.objects.values_list("purchase__number", "variant__sku", "quantity")))

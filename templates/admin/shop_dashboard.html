@@ -49,9 +49,9 @@
           <div><dt>Available stock</dt><dd>{{ stock.available }}</dd><dd class="dashboard-kpi-meta">{{ stock.on_hand }} on hand · {{ stock.reserved }} reserved</dd></div>
         {% endif %}
         {% if sales %}
-          <div><dt>{% if filters.source == "demo" %}Sales this month{% else %}Gross paid this month{% endif %}</dt>
+          <div><dt>{% if filters.source == "recorded" %}Gross paid this month{% else %}Sales this month{% endif %}</dt>
             <dd>৳{{ sales.month.gross|floatformat:"2g" }}</dd>
-            <dd class="dashboard-kpi-meta">{{ sales.month.orders }} orders · {{ sales.month.units }} units{% if filters.source == "demo" %} · Sample history{% endif %}</dd></div>
+            <dd class="dashboard-kpi-meta">{{ sales.month.orders }} orders · {{ sales.month.units }} units{% if filters.source == "demo" %} · Sample history{% elif filters.source == "combined" %} · Includes samples{% endif %}</dd></div>
         {% endif %}
         {% if payments %}
           <div><dt>Payments needing review</dt><dd>{{ payments.review }}</dd>

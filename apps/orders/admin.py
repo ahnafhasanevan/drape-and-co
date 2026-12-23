@@ -13,7 +13,9 @@ from apps.payments.gateway import GatewayUnavailable, reconcile_attempt
 from apps.payments.refunds import record_reference, send_refund
 
 from .forms import RefundForm
-from .models import DeliveryEvent, DeliveryState, Order, OrderEmail, OrderLine, PaymentAttempt, PaymentState, Refund
+from .models import (
+    DeliveryEvent, DeliveryState, Order, OrderEmail, OrderLine, PaymentAttempt, PaymentState, Refund, SamplePurchase, SamplePurchaseLine,
+)
 from .services import (
     RETRYABLE, SETTLED, SettlementError, acceptance_problem, accept_payment, advance_delivery, payment_review_orders,
     refund_payment,
@@ -353,3 +355,47 @@ class OrderAdmin(PlainNamesMixin, admin.ModelAdmin):
         checked, unavailable = check_payments(queryset)
         self.message_user(request, f"Checked {checked} payment(s). {unavailable} could not be checked.",
                           level=messages.WARNING if unavailable else messages.SUCCESS)
+
+
+class SamplePurchaseLineInline(ReadOnlyInline):
+    model = SamplePurchaseLine
+    fields = ("variant", "price", "quantity")
+    readonly_fields = fields
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("variant__product")
+
+
+@admin.register(SamplePurchase)
+class SamplePurchaseAdmin(admin.ModelAdmin):
+    """Look, but do not change. The seed_sales command adds and removes these."""
+    list_display = ("number", "bought_at", "units", "total")
+    date_hierarchy = "bought_at"
+    search_fields = ("=number", "lines__variant__sku", "lines__variant__product__name")
+    inlines = (SamplePurchaseLineInline,)
+    fields = ("number", "bought_at", "delivery_fee")
+    show_full_result_count = False
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("lines")
+
+    @admin.display(description="Units")
+    def units(self, purchase):
+        return sum(line.quantity for line in purchase.lines.all())
+
+    @admin.display(description="Total")
+    def total(self, purchase):
+        return f"৳{sum(line.price * line.quantity for line in purchase.lines.all()) + purchase.delivery_fee}"
+
+    def changelist_view(self, request, extra_context=None):
+        title = "Sample purchases (fictional, for the sales reports and the forecast)"
+        return super().changelist_view(request, {"title": title, **(extra_context or {})})

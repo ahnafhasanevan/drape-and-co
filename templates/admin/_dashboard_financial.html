@@ -2,7 +2,7 @@
   <div class="dashboard-panel-head">
     <div>
       <h2 id="dashboard-reports-title">Financial report</h2>
-      <p>{% if filters.source == "demo" %}Sample history{% else %}Recorded paid orders{% endif %} · BDT</p>
+      <p>{% if filters.source == "demo" %}Sample history{% elif filters.source == "combined" %}Paid orders and sample purchases{% else %}Recorded paid orders{% endif %} · BDT</p>
     </div>
     <a class="button secondary" href="{% url 'admin:sales_csv' %}?source={{ filters.source }}&amp;period={{ filters.period }}">Download trend CSV</a>
   </div>

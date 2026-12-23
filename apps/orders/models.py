@@ -229,3 +229,26 @@ class OrderEmail(models.Model):
 
     def __str__(self):
         return self.get_kind_display()
+
+
+class SamplePurchase(models.Model):
+    """A fictional past purchase, read only by the sales reports and the forecast. See samples.py."""
+    number = models.CharField(max_length=20, unique=True)
+    bought_at = models.DateTimeField(db_index=True)
+    delivery_fee = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        ordering = ["-bought_at", "-pk"]
+
+    def __str__(self):
+        return self.number
+
+
+class SamplePurchaseLine(models.Model):
+    purchase = models.ForeignKey(SamplePurchase, on_delete=models.CASCADE, related_name="lines")
+    variant = models.ForeignKey("catalog.Variant", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+    quantity = models.PositiveIntegerField()
+
+    def __str__(self):
+        return str(self.variant or "Removed product")

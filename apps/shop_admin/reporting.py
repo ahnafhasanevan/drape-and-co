@@ -5,14 +5,14 @@ from decimal import Decimal
 from fractions import Fraction
 from random import Random
 
-from django.db.models import Count, Sum
+from django.db.models import Count, F, Sum
 from django.db.models.functions import TruncDate, TruncWeek
 from django.utils import timezone
 
 from apps.cart.services import DELIVERY_FEE
 from apps.catalog.models import Collection, Product, Variant
 from apps.catalog.services import collection_members
-from apps.orders.models import DeliveryEvent, DeliveryState, Order, PaymentState
+from apps.orders.models import DeliveryEvent, DeliveryState, Order, PaymentState, SamplePurchase, SamplePurchaseLine
 from apps.orders.services import payment_review_orders
 
 from .forecasting import FORECAST_DAYS, HISTORY_WEEKS, estimate_demand, restock_quantity
@@ -20,7 +20,7 @@ from .forecasting import FORECAST_DAYS, HISTORY_WEEKS, estimate_demand, restock_
 
 ZERO = Decimal("0.00")
 SALES_PERIODS = (("day", "Daily"), ("week", "Weekly"), ("month", "Monthly"))
-SALES_SOURCES = (("recorded", "Recorded orders"), ("demo", "Sales"))
+SALES_SOURCES = (("combined", "Orders and sample purchases"), ("recorded", "Recorded orders"), ("demo", "Sales"))
 PRIMARY_SEGMENTS = (
     ("print-batik", "Print & Batik", "#287366"),
     ("solid", "Solid", "#aa6546"),
@@ -126,6 +126,36 @@ def recorded_history(today, include_forecast=False):
         ).values("order__lines__variant_id", week=TruncWeek("created_at")).annotate(units=Sum("order__lines__quantity"))
         for line in lines.iterator():
             history.weekly_units[line["order__lines__variant_id"]][line["week"].date()] = line["units"]
+    return history
+
+
+def combined_history(today, include_forecast=False):
+    """Recorded orders plus the sample purchases stored by seed_sales."""
+    history = recorded_history(today, include_forecast)
+    window = (day_boundary(history_start(today)), day_boundary(today + timedelta(days=1)))
+    purchases = SamplePurchase.objects.filter(bought_at__gte=window[0], bought_at__lt=window[1]).order_by()
+    for row in purchases.values(day=TruncDate("bought_at")).annotate(count=Count("pk"), delivery=Sum("delivery_fee")):
+        history.daily[row["day"]].add(SalesTotals(orders=row["count"], delivery=row["delivery"], gross=row["delivery"]))
+    lines = SamplePurchaseLine.objects.filter(
+        purchase__bought_at__gte=window[0], purchase__bought_at__lt=window[1],
+    ).order_by()
+    for row in lines.values(day=TruncDate("purchase__bought_at")).annotate(
+        units=Sum("quantity"), merchandise=Sum(F("price") * F("quantity")),
+    ):
+        history.daily[row["day"]].add(SalesTotals(
+            units=row["units"], merchandise=row["merchandise"], gross=row["merchandise"],
+        ))
+
+    if include_forecast:
+        end = week_start(today)
+        weekly = lines.filter(
+            purchase__bought_at__gte=day_boundary(end - timedelta(weeks=HISTORY_WEEKS)),
+            purchase__bought_at__lt=day_boundary(end), variant__isnull=False,
+        ).values("variant_id", week=TruncWeek("purchase__bought_at")).annotate(units=Sum("quantity"))
+        for row in weekly:
+            units = history.weekly_units[row["variant_id"]]
+            week = row["week"].date()
+            units[week] = units.get(week, 0) + row["units"]
     return history
 
 
