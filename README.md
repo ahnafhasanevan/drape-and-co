@@ -103,10 +103,12 @@ The **Sales** source uses reproducible fictional history and opens by default wh
 Choose **৳750**, **Cotton**, and **Everyday**. Each result shows the matching variant and explains its eligibility. The initial Indigo Check Lungi has a ৳750 indigo variant and a ৳820 moss variant. Only the indigo variant fits this budget. Rankings run locally.
 
 1. Choose **Try on** under a Finder match, or **Try it on with your photo** on any product page.
-2. Choose a standing, full-length JPG, PNG, or WebP photo. **Automatic fit** estimates the waist and hem from the photo. **Manual fit** lets you drag the waist and hem guides or move them with the arrow keys. You can switch modes on the same photo.
-3. Compare the original photo and preview, switch the preview colour if the product has multiple variants, or download the composite as a PNG. If the automatic fit needs a clearer view, you can choose Manual fit.
+2. Choose a JPG, PNG, or WebP photo of yourself standing, with your waist and legs in view. Near and far photos both work, from the front, the side, or the back. **Automatic fit** places the lungi without any help. Your hands may rest anywhere and stay in front of the cloth. **Manual fit** starts from the same place and lets you drag the waist and hem guides or move them with the arrow keys.
+3. Compare the original photo and preview, switch the preview colour if the product has multiple variants, or download the picture as a PNG. If a photo cannot be used, the page says what to change.
 
-The browser runs the bundled MediaPipe Pose Landmarker to place the adjustable 2D fabric overlay, which is drawn with Canvas. The model and its WebAssembly runtime load from the shop on the first automatic fit. Customer photos stay in the browser, and deployment requires no API key or external image service. A seller can set a **Try-on fabric swatch** in each variant's admin form using a rectangular crop of the flat fabric. The demo swatches are crops of the existing catalog artwork. A variant with only a colour swatch previews in that colour.
+Everything happens in the browser, in a background worker, and customer photos never leave it. The bundled MediaPipe Pose Landmarker finds the body. A small CNN, trained for this shop, tells the shirt, lower garment, arms, legs, and shoes apart. A lungi from a cloth simulation is then bent to the person's outline, covered with the chosen fabric, and lit like the photo. The models and the WebAssembly runtime load from the shop on the first automatic fit. No API key or external image service is needed. [training/README.md](training/README.md) explains how the CNN and the cloth were made and how to repeat it.
+
+A seller can set a **Try-on fabric swatch** in each variant's admin form using a rectangular crop of the flat fabric, with the hem at the bottom. The swatch repeats around the body without a visible seam. The demo swatches are crops of the existing catalog artwork. A variant with only a colour swatch previews as plain cotton in that colour.
 
 ## Engineering checks
 

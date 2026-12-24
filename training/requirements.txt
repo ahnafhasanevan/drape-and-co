@@ -1,0 +1,11 @@
+# Only needed to train the network or simulate the cloth again. The shop itself does not use these.
+mediapipe
+opencv-python-headless
+numpy
+tensorflow-cpu
+
+# cloth/make_drapes.py also needs a C++ compiler
+embreex
+scikit-image
+scipy
+trimesh

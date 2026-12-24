@@ -1,20 +1,72 @@
+import json
+import re
 from decimal import Decimal
 from io import BytesIO, StringIO
+from pathlib import Path
+from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from PIL import Image
 
 from apps.accounts.testing import force_admin_login
+from config.static_headers import add_static_headers
 
 from .demo_designs import ADDITIONAL_DESIGNS
 from .forms import VariantAdminForm
 from .models import Category, Collection, Product, SavedProduct, StorePage, Variant, VariantPhoto, WelcomeSlide
 from .services import rank_lungis, try_on_texture_url, variant_photos
+
+
+def static_file(path):
+    return Path(finders.find(path))
+
+
+class TryOnFileTests(SimpleTestCase):
+    """The browser loads scripts and models by name, so a missing or mismatched file would only show up there."""
+
+    def test_worker_finds_every_script_and_model(self):
+        worker = static_file("js/try-on-pose-worker.js").read_text()
+        scripts = re.findall(r'"(try-on-[a-z]+\.js)"', worker)
+        self.assertEqual(scripts, ["try-on-body.js", "try-on-cloth.js", "try-on-paint.js"])
+        for path in [f"js/{name}" for name in scripts] + [
+            "vendor/mediapipe/vision_bundle.js", "vendor/mediapipe/pose_landmarker_full.task",
+            "models/lungi-parts.tflite", "models/lungi-drapes.bin",
+        ]:
+            self.assertIn(path.rsplit("/")[-1], worker)
+            self.assertIsNotNone(finders.find(path), path)
+
+    def test_worker_may_only_reach_the_shop(self):
+        headers = {}
+        add_static_headers(headers, "", "/static/js/try-on-pose-worker.js")
+        self.assertEqual(
+            headers["Content-Security-Policy"],
+            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'",
+        )
+
+    def test_parts_model_and_script_agree_on_the_classes(self):
+        script = static_file("js/try-on-body.js").read_text()
+        constants = re.search(r"const BACKGROUND = 0, (.+?);", script)[0]
+        order = [name for name, _ in sorted(re.findall(r"(\w+) = (\d)", constants), key=lambda pair: int(pair[1]))]
+        model = static_file("models/lungi-parts.tflite")
+        self.assertEqual(model.read_bytes()[4:8], b"TFL3")
+        with ZipFile(model) as extras:                      # MediaPipe keeps the class names behind the network
+            labels = extras.read(extras.namelist()[0]).decode().split("\n")
+        self.assertEqual([label.upper().split()[0] for label in labels if label], order)
+
+    def test_simulated_cloth_is_complete(self):
+        content = static_file("models/lungi-drapes.bin").read_bytes()
+        length = int.from_bytes(content[:4], "little")
+        header = json.loads(content[4:4 + length])
+        self.assertEqual(len(header["light"]), 9)
+        self.assertGreaterEqual(len(header["poses"]), 6)
+        # Every point has a position of three 16-bit numbers and nine 8-bit numbers of light, in every pose.
+        points = header["rows"] * header["columns"] * len(header["poses"])
+        self.assertEqual(len(content), 4 + length + points * (6 + 9))
 
 
 class CatalogTests(TestCase):

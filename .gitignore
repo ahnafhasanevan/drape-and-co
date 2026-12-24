@@ -18,3 +18,4 @@ media/
 staticfiles/
 playwright-report/
 test-results/
+training/work/

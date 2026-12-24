@@ -7,7 +7,7 @@
   const colourInput = get("colour");
   const canvas = get("canvas");
   const context = canvas.getContext("2d");
-  if (!context) {
+  if (!context || !window.Worker) {
     get("unavailable").hidden = false;
     return;
   }
@@ -21,41 +21,114 @@
   const guides = [...root.querySelectorAll("[data-try-on-guide]")];
   const modes = [...root.querySelectorAll("[data-try-on-mode]")];
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-  const mix = (a, b, fraction) => a + (b - a) * fraction;
   const round = value => Math.round(value * 1000) / 10;
-  const columns = 12;
-  const rows = 5;
-  let photo;
-  let texture;
-  let manualPoints = [];
-  let fitMode = modes.find(input => input.checked).value;
-  let automaticFit;
-  let poseWorker;
-  let poseTimeout;
-  let fitRequest = 0;
-  let swatch;
-  let showOriginal = false;
-  let frame = 0;
+  const maxSide = 1600;
+  const reasons = {
+    person: "Nobody standing was found in this photo. Choose one that shows you from your shoulders to your legs, or choose Manual fit.",
+    waist: "Your waist is outside this photo. Choose one that shows your waist and legs, or choose Manual fit.",
+    unclear: "The legs are hard to make out in this photo. Choose one that shows your waist and legs clearly, or choose Manual fit.",
+    standing: "Automatic fit needs a standing pose. Choose another photo, or choose Manual fit to place the lungi.",
+  };
+  const unavailable = "Automatic fit is unavailable. Choose Manual fit to place the lungi.";
+
+  let photo;                  // {canvas, id}
   let photoRequest = 0;
+  let fitMode = modes.find(input => input.checked).value;
+  let automaticFit;           // {pending, guides, message}
+  let manualPoints = [];
+  let manualMoved = false;
+  let fabric;                 // {key, pixels, width, height, colour}
   let fabricRequest = 0;
+  let preview;                // the finished picture: {canvas, final}
+  let showOriginal = false;
   let openingPhoto = false;
   let loadingFabric = false;
   let savingPreview = false;
+  let painting = false;
+  let paintAgain = false;
+  let paintFailed = false;
+  let dragging = false;
+  let settle = 0;
+  let frame = 0;
+
+  // ---------------------------------------------------------------- the worker
+
+  let worker;                 // {thread, photo, fabrics}
+  let requests = 0;
+  const waiting = new Map();
+
+  function stopWorker(problem) {
+    worker?.thread.terminate();
+    worker = undefined;
+    for (const {reject, timer} of waiting.values()) {
+      clearTimeout(timer);
+      reject(problem);
+    }
+    waiting.clear();
+  }
+
+  function getWorker() {
+    if (worker) return worker;
+    const thread = new Worker(root.dataset.poseWorker, {name: "lungi-try-on"});
+    thread.addEventListener("message", ({data}) => {
+      const request = waiting.get(data.id);
+      if (!request) return;
+      waiting.delete(data.id);
+      clearTimeout(request.timer);
+      if (data.failed) request.reject(new Error(data.failed));
+      else request.resolve(data);
+    });
+    thread.addEventListener("error", () => { if (worker?.thread === thread) stopWorker(new Error("The preview stopped.")); });
+    worker = {thread, photo: 0, fabrics: new Set()};
+    return worker;
+  }
+
+  function ask(action, request = {}, transfer = [], seconds = 30) {
+    const {thread} = getWorker();
+    const id = ++requests;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => stopWorker(new Error("The preview took too long.")), seconds * 1000);
+      waiting.set(id, {resolve, reject, timer});
+      thread.postMessage({...request, id, action}, transfer);
+    });
+  }
+
+  /** Gives the worker the current photo and fabric if it does not have them yet. */
+  function supply() {
+    const target = getWorker();
+    const sent = [];
+    if (target.photo !== photo.id) {
+      const {width, height} = photo.canvas;
+      const {data} = photo.canvas.getContext("2d").getImageData(0, 0, width, height);
+      sent.push(ask("photo", {data: data.buffer, width, height}, [data.buffer]));
+      target.photo = photo.id;
+    }
+    if (fabric && !target.fabrics.has(fabric.key)) {
+      sent.push(ask("fabric", fabric));
+      target.fabrics.add(fabric.key);
+      if (target.fabrics.size > 7) target.fabrics.delete(target.fabrics.values().next().value);
+    }
+    return Promise.all(sent);
+  }
+
+  // ---------------------------------------------------------------- state on the page
 
   function tell(message, error = false) {
     status.textContent = message;
     status.toggleAttribute("data-error", error);
   }
 
-  function updateLoading() {
-    const busy = openingPhoto || loadingFabric || (fitMode === "automatic" && Boolean(automaticFit?.pending));
-    stage.setAttribute("aria-busy", String(busy));
-    loader.hidden = !busy;
-    downloadButton.disabled = !photo || !currentFit() || busy || savingPreview;
+  function currentFit() {
+    return fitMode === "manual" ? manualPoints : automaticFit?.guides;
   }
 
-  function currentFit() {
-    return fitMode === "manual" ? manualPoints : automaticFit?.points;
+  function updateLoading() {
+    const finding = fitMode === "automatic" && Boolean(automaticFit?.pending);
+    const unfinished = Boolean(photo && currentFit() && fabric && !preview?.final && !paintFailed);
+    const busy = openingPhoto || loadingFabric || finding || (unfinished && !dragging && !settle);
+    stage.setAttribute("aria-busy", String(busy));
+    loader.hidden = !busy;
+    downloadButton.disabled = !photo || !preview?.final || busy || savingPreview;
   }
 
   function updateFit() {
@@ -68,69 +141,100 @@
     autoStatus.hidden = manual || !message;
     if (autoStatus.textContent !== message) autoStatus.textContent = message;
     updateLoading();
-    render();
+    draw();
   }
 
-  function stopPoseWorker() {
-    poseWorker?.terminate();
-    poseWorker = undefined;
-  }
-
-  function clearAutomaticFit() {
-    clearTimeout(poseTimeout);
-    if (automaticFit?.pending) stopPoseWorker();
-    automaticFit = undefined;
-  }
-
-  function finishAutomaticFit({id, points, unavailable}) {
-    if (!automaticFit?.pending || id !== automaticFit.id) return;
-    clearTimeout(poseTimeout);
-    let message = "Use a full-length photo of one person standing, or choose Manual fit to place the lungi.";
-    if (points) message = "Automatic fit ready.";
-    if (unavailable) {
-      message = "Automatic fit is unavailable. Choose Manual fit to place the lungi.";
-      stopPoseWorker();
-    }
-    automaticFit = {points, message};
-    updateFit();
-  }
-
-  function getPoseWorker() {
-    if (poseWorker) return poseWorker;
-    const worker = new Worker(root.dataset.poseWorker, {name: "lungi-pose"});
-    worker.addEventListener("message", event => finishAutomaticFit(event.data));
-    worker.addEventListener("error", () => {
-      if (poseWorker !== worker) return;
-      finishAutomaticFit({id: automaticFit?.id, unavailable: true});
+  function draw() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (!photo) return;
+      const {width, height} = canvas;
+      const picture = !showOriginal && currentFit() && preview ? preview.canvas : photo.canvas;
+      context.clearRect(0, 0, width, height);
+      context.drawImage(picture, 0, 0, width, height);
+      if (fitMode !== "manual") return;
+      manualPoints.forEach((point, index) => {
+        guides[index].style.left = `${round(point.x)}%`;
+        guides[index].style.top = `${round(point.y)}%`;
+      });
     });
-    poseWorker = worker;
-    return worker;
   }
+
+  /** Asks for a new picture. While one is on its way, only the latest change is painted next. */
+  async function repaint() {
+    if (!photo || !fabric || !currentFit()) return;
+    if (painting) {
+      paintAgain = true;
+      return;
+    }
+    painting = true;
+    paintAgain = false;
+    paintFailed = false;
+    const quick = dragging;
+    const id = photo.id;
+    const request = {mode: fitMode, guides: currentFit(), quick, fabric: fabric.key};
+    updateLoading();
+    try {
+      await supply();
+      // A worker that had to restart has not read this photo yet.
+      if (request.mode === "automatic" && worker.read !== id) {
+        await ask("fit", {}, [], 90);
+        if (worker) worker.read = id;
+      }
+      const {data, width, height} = await ask("paint", request);
+      if (photo?.id === id && !(paintAgain && request.mode !== fitMode)) {
+        const picture = document.createElement("canvas");
+        picture.width = width;
+        picture.height = height;
+        picture.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+        preview = {canvas: picture, final: !quick && !paintAgain};
+      }
+    } catch {
+      if (photo?.id === id) {
+        paintFailed = true;
+        tell("The preview could not be drawn. Try again, or choose another photo.", true);
+      }
+    }
+    painting = false;
+    // Only a picture that can be seen is ready.
+    if (photo?.id === id && request.mode === "automatic" && automaticFit?.guides) automaticFit.message = paintFailed ? "" : "Automatic fit ready.";
+    updateFit();
+    if (paintAgain) repaint();
+  }
+
+  /** The current picture no longer matches the choices, but stays on screen until the next one is ready. */
+  function change() {
+    if (preview) preview.final = false;
+    updateFit();
+    repaint();
+  }
+
+  // ---------------------------------------------------------------- automatic fit
 
   async function fitAutomatically() {
     if (!photo || fitMode !== "automatic" || automaticFit) return;
-    const id = ++fitRequest;
-    automaticFit = {id, pending: true, message: "Finding the waist and hem…"};
+    const {id} = photo;
+    const fit = {pending: true, message: "Finding your waist and legs…"};
+    automaticFit = fit;
     updateFit();
-    const scale = Math.min(1, 960 / Math.max(photo.width, photo.height));
-    let bitmap;
+    let result;
     try {
-      bitmap = await createImageBitmap(photo, {
-        resizeWidth: Math.max(1, Math.round(photo.width * scale)),
-        resizeHeight: Math.max(1, Math.round(photo.height * scale)),
-      });
-      if (automaticFit?.id !== id) {
-        bitmap.close();
-        return;
-      }
-      const worker = getPoseWorker();
-      poseTimeout = setTimeout(() => finishAutomaticFit({id, unavailable: true}), 45000);
-      worker.postMessage({id, bitmap}, [bitmap]);
+      await supply();
+      result = await ask("fit", {}, [], 90);
+      if (worker) worker.read = id;
     } catch {
-      bitmap?.close();
-      finishAutomaticFit({id, unavailable: true});
+      result = null;
     }
+    if (automaticFit !== fit) return;
+    fit.pending = false;
+    fit.guides = result?.guides;
+    fit.message = result ? (result.guides ? "Putting the lungi on your photo…" : reasons[result.reason]) : unavailable;
+    if (fit.guides && !manualMoved) manualPoints = fit.guides.map(point => ({...point}));
+    change();
   }
+
+  // ---------------------------------------------------------------- photo and fabric
 
   function getImage(url, sameOrigin = false) {
     const image = new Image();
@@ -139,123 +243,27 @@
     return image.decode().then(() => image);
   }
 
+  function toCanvas(image, scale = 1) {
+    const copy = document.createElement("canvas");
+    copy.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    copy.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const pen = copy.getContext("2d", {willReadFrequently: true});
+    pen.imageSmoothingQuality = "high";
+    // The lungi can be wider than a person cut out of their photo, so transparent areas become white.
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, copy.width, copy.height);
+    pen.drawImage(image, 0, 0, copy.width, copy.height);
+    return copy;
+  }
+
   function defaultFit() {
-    const waist = clamp(.085 * photo.height / photo.width, .08, .24);
+    if (automaticFit?.guides) return automaticFit.guides.map(point => ({...point}));
+    const waist = clamp(.085 * photo.canvas.height / photo.canvas.width, .08, .24);
     const hem = waist * 1.2;
     return [
       {x: .5 - waist, y: .49}, {x: .5 + waist, y: .49},
       {x: .5 - hem, y: .89}, {x: .5 + hem, y: .89},
     ];
-  }
-
-  function fabricMesh(points, width, height) {
-    return Array.from({length: rows + 1}, (_, row) => {
-      const v = row / rows;
-      const leftX = mix(points[0].x, points[2].x, v);
-      const rightX = mix(points[1].x, points[3].x, v);
-      const leftY = mix(points[0].y, points[2].y, v);
-      const rightY = mix(points[1].y, points[3].y, v);
-      const span = (rightX - leftX) * width;
-      return Array.from({length: columns + 1}, (_, column) => {
-        const u = column / columns;
-        const folded = u + .02 * Math.sin(4 * Math.PI * u) * (1 - v / 2);
-        const dip = Math.sin(Math.PI * u) * span * mix(.055, .075, v);
-        return {x: mix(leftX, rightX, folded) * width, y: mix(leftY, rightY, folded) * height + dip};
-      });
-    });
-  }
-
-  function paintTriangle(ctx, triangle, tile, reverse) {
-    const [origin, right, bottom] = triangle;
-    const middle = {x: (origin.x + right.x + bottom.x) / 3, y: (origin.y + right.y + bottom.y) / 3};
-    const direction = reverse ? -1 : 1;
-    const horizontal = {x: direction * (right.x - origin.x) / tile.width, y: direction * (right.y - origin.y) / tile.width};
-    const vertical = {x: direction * (bottom.x - origin.x) / tile.height, y: direction * (bottom.y - origin.y) / tile.height};
-    const sourceX = reverse ? tile.x + tile.width : tile.x;
-    const sourceY = reverse ? tile.y + tile.height : tile.y;
-    ctx.save();
-    ctx.beginPath();
-    for (const point of triangle) {
-      // Overlap neighbouring triangles by a pixel to cover antialiased seams.
-      const dx = point.x - middle.x;
-      const dy = point.y - middle.y;
-      const distance = Math.max(1, Math.hypot(dx, dy));
-      ctx.lineTo(point.x + dx / distance, point.y + dy / distance);
-    }
-    ctx.closePath();
-    ctx.clip();
-    ctx.setTransform(horizontal.x, horizontal.y, vertical.x, vertical.y,
-      origin.x - horizontal.x * sourceX - vertical.x * sourceY,
-      origin.y - horizontal.y * sourceX - vertical.y * sourceY);
-    const x = Math.max(0, tile.x - 2);
-    const y = Math.max(0, tile.y - 2);
-    const width = Math.min(texture.naturalWidth, tile.x + tile.width + 2) - x;
-    const height = Math.min(texture.naturalHeight, tile.y + tile.height + 2) - y;
-    ctx.drawImage(texture, x, y, width, height, x, y, width, height);
-    ctx.restore();
-  }
-
-  function drawFabric(ctx, points, width, height) {
-    const mesh = fabricMesh(points, width, height);
-    const outline = [
-      ...mesh[0], ...mesh.slice(1).map(row => row[columns]),
-      ...mesh[rows].slice(0, -1).reverse(), ...mesh.slice(1, -1).reverse().map(row => row[0]),
-    ];
-    ctx.save();
-    ctx.beginPath();
-    for (const point of outline) ctx.lineTo(point.x, point.y);
-    ctx.closePath();
-    ctx.clip();
-    ctx.fillStyle = swatch;
-    ctx.fillRect(0, 0, width, height);
-
-    if (texture) {
-      const tileWidth = texture.naturalWidth / columns;
-      const tileHeight = texture.naturalHeight / rows;
-      for (let row = 0; row < rows; row++) {
-        for (let column = 0; column < columns; column++) {
-          const a = mesh[row][column];
-          const b = mesh[row][column + 1];
-          const c = mesh[row + 1][column];
-          const d = mesh[row + 1][column + 1];
-          const tile = {x: column * tileWidth, y: row * tileHeight, width: tileWidth, height: tileHeight};
-          paintTriangle(ctx, [a, b, c], tile, false);
-          paintTriangle(ctx, [d, c, b], tile, true);
-        }
-      }
-    }
-
-    const left = mesh[Math.floor(rows / 2)][0];
-    const right = mesh[Math.floor(rows / 2)][columns];
-    const folds = ctx.createLinearGradient(left.x, left.y, right.x, right.y);
-    for (const [at, colour] of [
-      [0, "#0005"], [.17, "#fff1"], [.28, "#0003"], [.44, "#fff2"],
-      [.61, "#0006"], [.71, "#fff1"], [.86, "#0002"], [1, "#0006"],
-    ]) folds.addColorStop(at, colour);
-    ctx.fillStyle = folds;
-    ctx.fillRect(0, 0, width, height);
-    ctx.restore();
-  }
-
-  function paint(ctx, points) {
-    const {width, height} = photo;
-    ctx.clearRect(0, 0, width, height);
-    ctx.drawImage(photo, 0, 0);
-    if (points) drawFabric(ctx, points, width, height);
-  }
-
-  function render() {
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      if (!photo) return;
-      paint(context, showOriginal ? null : currentFit());
-      if (fitMode !== "manual") return;
-      manualPoints.forEach((point, index) => {
-        guides[index].style.left = `${round(point.x)}%`;
-        guides[index].style.top = `${round(point.y)}%`;
-      });
-    });
   }
 
   function compare(original) {
@@ -274,31 +282,34 @@
   async function loadFabric() {
     const request = ++fabricRequest;
     const option = colourInput.selectedOptions[0];
-    const colour = option.dataset.swatch;
-    swatch = /^#[0-9a-f]{6}$/i.test(colour) ? colour : "#2a3630";
-    texture = null;
+    const swatch = option.dataset.swatch;
+    const next = {key: option.value, colour: /^#[0-9a-f]{6}$/i.test(swatch) ? swatch : "#2a3630"};
     loadingFabric = Boolean(option.dataset.texture);
     updateLoading();
-    render();
-    if (!loadingFabric) {
+    if (loadingFabric) {
+      tell("Loading fabric…");
+      try {
+        const url = new URL(option.dataset.texture, window.location.href);
+        if (url.origin === window.location.origin) {
+          const {width, height, data} = readPixels(toCanvas(await getImage(url.href, true)));
+          Object.assign(next, {width, height, pixels: data.buffer});
+        }
+      } catch {
+        // Preserve the selected colour if the fabric image is unavailable.
+      }
+      if (request !== fabricRequest) return;
+      tell(next.pixels ? "" : "Showing the colour swatch because the fabric image is unavailable.");
+      if (!next.pixels) next.key += "-colour";
+    } else {
       tell("This colour has a swatch preview.");
-      return;
     }
-    tell("Loading fabric…");
-
-    let fabric;
-    try {
-      const url = new URL(option.dataset.texture, window.location.href);
-      if (url.origin === window.location.origin) fabric = await getImage(url.href, true);
-    } catch {
-      // Preserve the selected colour if the fabric image is unavailable.
-    }
-    if (request !== fabricRequest) return;
-    texture = fabric;
     loadingFabric = false;
-    updateLoading();
-    tell(fabric ? "" : "Showing the colour swatch because the fabric image is unavailable.");
-    render();
+    fabric = next;
+    change();
+  }
+
+  function readPixels(source) {
+    return source.getContext("2d").getImageData(0, 0, source.width, source.height);
   }
 
   async function openPhoto(file) {
@@ -319,21 +330,17 @@
     try {
       const image = await getImage(url);
       if (request !== photoRequest) return;
-      const width = image.naturalWidth;
-      const height = image.naturalHeight;
-      if (width * height > 50_000_000) {
+      const {naturalWidth, naturalHeight} = image;
+      if (naturalWidth * naturalHeight > 50_000_000) {
         tell("Choose a photo under 50 megapixels.", true);
         return;
       }
-      const scale = Math.min(1, 1600 / Math.max(width, height));
-      const source = document.createElement("canvas");
-      source.width = Math.max(1, Math.round(width * scale));
-      source.height = Math.max(1, Math.round(height * scale));
-      source.getContext("2d").drawImage(image, 0, 0, source.width, source.height);
-      clearAutomaticFit();
-      photo = source;
-      canvas.width = photo.width;
-      canvas.height = photo.height;
+      photo = {id: request, canvas: toCanvas(image, Math.min(1, maxSide / Math.max(naturalWidth, naturalHeight)))};
+      preview = undefined;
+      automaticFit = undefined;
+      manualMoved = false;
+      canvas.width = photo.canvas.width;
+      canvas.height = photo.canvas.height;
       manualPoints = defaultFit();
       revealPhoto(true);
       compare(false);
@@ -350,6 +357,8 @@
     }
   }
 
+  // ---------------------------------------------------------------- manual fit
+
   function moveGuide(index, x, y) {
     const partner = manualPoints[index ^ 1];
     const waist = index < 2;
@@ -360,7 +369,18 @@
       x: left ? clamp(x, .02, partner.x - .045) : clamp(x, partner.x + .045, .98),
       y: clamp(y, Math.max(minY, partner.y - .16), Math.min(maxY, partner.y + .16)),
     };
-    render();
+    manualMoved = true;
+    change();
+  }
+
+  /** Paint quickly while a guide moves, then once more in full quality. */
+  function finishMoving() {
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      settle = 0;
+      dragging = false;
+      change();
+    }, 220);
   }
 
   guides.forEach((guide, index) => {
@@ -373,19 +393,29 @@
     });
     guide.addEventListener("pointermove", event => {
       if (!drag || !guide.hasPointerCapture(event.pointerId)) return;
+      clearTimeout(settle);
+      settle = 0;
+      dragging = true;
       moveGuide(index, drag.point.x + (event.clientX - drag.x) / drag.width,
         drag.point.y + (event.clientY - drag.y) / drag.height);
     });
-    guide.addEventListener("lostpointercapture", () => { drag = null; });
+    guide.addEventListener("lostpointercapture", () => {
+      drag = null;
+      if (dragging) finishMoving();
+    });
     guide.addEventListener("keydown", event => {
       const directions = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
       const direction = directions[event.key];
-      if (!direction) return;
+      if (!direction || !photo) return;
       event.preventDefault();
       const step = event.shiftKey ? .035 : .008;
+      dragging = true;
       moveGuide(index, manualPoints[index].x + step * direction[0], manualPoints[index].y + step * direction[1]);
+      finishMoving();
     });
   });
+
+  // ---------------------------------------------------------------- controls
 
   fileInput.addEventListener("change", () => {
     const file = fileInput.files[0];
@@ -395,24 +425,28 @@
   modes.forEach(input => input.addEventListener("change", () => {
     if (!input.checked) return;
     fitMode = input.value;
+    preview = undefined;
     compare(false);
     fitAutomatically();
+    change();
   }));
   colourInput.addEventListener("change", () => { if (photo) loadFabric(); });
   originalButton.addEventListener("click", () => compare(!showOriginal));
   get("reset").addEventListener("click", () => {
+    manualMoved = false;
     manualPoints = defaultFit();
     compare(false);
+    change();
   });
   get("remove").addEventListener("click", () => {
     photoRequest++;
     fabricRequest++;
-    clearAutomaticFit();
-    photo = null;
-    texture = null;
+    photo = preview = automaticFit = undefined;
     openingPhoto = false;
     loadingFabric = false;
     canvas.width = canvas.height = 1;
+    // Stopping the worker also clears its copy of the photo.
+    stopWorker(new Error("The photo was removed."));
     tell("Photo removed.");
     revealPhoto(false);
     updateFit();
@@ -422,13 +456,9 @@
     if (!photo || downloadButton.disabled) return;
     const request = photoRequest;
     const sku = colourInput.value;
-    const output = document.createElement("canvas");
-    output.width = photo.width;
-    output.height = photo.height;
-    paint(output.getContext("2d"), currentFit());
     savingPreview = true;
     updateLoading();
-    output.toBlob(blob => {
+    preview.canvas.toBlob(blob => {
       savingPreview = false;
       updateLoading();
       if (request !== photoRequest) return;

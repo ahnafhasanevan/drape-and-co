@@ -9,6 +9,8 @@
   background: var(--paper);
 }
 
+.try-on [hidden] { display: none; }
+
 .try-on-heading { margin-bottom: 1.45rem; }
 .try-on-heading p { margin-top: .5rem; color: var(--muted); }
 .try-on-layout:not([hidden]) {
