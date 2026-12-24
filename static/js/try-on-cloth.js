@@ -14,21 +14,22 @@
 
   // ---------------------------------------------------------------- choosing and turning the cloth
 
-  /** Picks the simulated pose closest to how this person stands. A right step is a mirrored left step. */
-  function choosePose(drapes, stance, stride) {
+  /**
+   * Picks the simulated pose closest to how this person stands. A right step is a mirrored left step.
+   * The usual poses come in several versions, so that not every customer gets the same folds.
+   */
+  function choosePose(drapes, stance, stride, version = 0) {
     const step = Math.abs(stride) < .16 ? 0 : Math.abs(stride);
-    let best = 0, cost = Infinity;
-    drapes.poses.forEach((pose, index) => {
-      const difference = (pose.stance - stance) ** 2 + .7 * (pose.step - step) ** 2;
-      if (difference < cost) [best, cost] = [index, difference];
-    });
-    return {index: best, mirror: stride < 0 && drapes.poses[best].step > 0};
+    const cost = pose => (pose.stance - stance) ** 2 + .7 * (pose.step - step) ** 2;
+    const least = Math.min(...drapes.poses.map(cost)), fitting = drapes.poses.flatMap((pose, index) => cost(pose) < least + 1e-9 ? [index] : []);
+    const index = fitting[version % fitting.length];
+    return {index, mirror: drapes.poses[index].step > 0 ? stride < 0 : version % 4 > 1};
   }
 
   /** The cloth as the camera sees it, in metres: across, height on the body's plane, and depth. */
   function project(drapes, {index, mirror}, turn, cameraDistance) {
-    const {rows, columns, positions, position, circumference, top, bottom} = drapes;
-    const source = positions[index], unit = position / 32767, half = columns / 2;
+    const {rows, columns, shapes, position, circumference, top, bottom} = drapes;
+    const source = shapes[index].positions, unit = position / 32767, half = columns / 2;
     const wide = columns + 1, count = rows * wide;
     const x = new Float32Array(count), z = new Float32Array(count), depth = new Float32Array(count);
     const u = new Float32Array(count), v = new Float32Array(count), from = new Int32Array(count);
@@ -201,8 +202,10 @@
   function findMissedCloth(body, parts, guide) {
     const {width, height, window} = parts, planes = [...parts.planes];
     const found = decideByColour(planes[LOWER], planes[BACKGROUND], guide, width, height, .06 * body.scale / window.height * height, .7);
-    planes[LOWER] = planes[LOWER].map((value, i) => Math.max(value, found[i]));
-    planes[BACKGROUND] = planes[BACKGROUND].map((value, i) => Math.min(value, 1 - planes[LOWER][i]));
+    // Only background can turn into cloth, never a hand or a shoe.
+    const more = found.map((value, i) => clamp(value - planes[LOWER][i], 0, planes[BACKGROUND][i]));
+    planes[LOWER] = planes[LOWER].map((value, i) => value + more[i]);
+    planes[BACKGROUND] = planes[BACKGROUND].map((value, i) => value - more[i]);
     return {...parts, planes};
   }
 
@@ -218,7 +221,7 @@
       if (palm < .03 * body.scale) continue;
       // Where most of the palm can be seen, the hand is not in a pocket.
       const seen = reader.share(parts.planes[ARM], mix(wrist.x, knuckles.x, .75), mix(wrist.y, knuckles.y, .75));
-      const likely = mix(.35, .75, smooth(.4, .7, seen));
+      const likely = mix(.35, .75, smooth(.25, .5, seen));
       const dx = (knuckles.x - wrist.x) / palm, dy = (knuckles.y - wrist.y) / palm;
       const hand = planes[ARM].map((value, i) => {
         const x = window.x + (i % width + .5) * kx - wrist.x, y = window.y + (Math.floor(i / width) + .5) * ky - wrist.y;
@@ -234,12 +237,24 @@
     return {...parts, planes};
   }
 
+  /** Moves the border between shirt and trousers to where the colour changes, if the two clearly differ. */
+  function mendBorder(body, parts, guide) {
+    const {width, height, window} = parts, planes = [...parts.planes], reach = .07 * body.scale / window.height * height;
+    const legs = planes[LOWER].map((value, i) => value + planes[LEG][i]);
+    const shirt = decideByColour(planes[TOP], legs, guide, width, height, reach, 2, .75);
+    const moved = shirt.map((value, i) => clamp(value - planes[TOP][i], -planes[TOP][i], planes[LOWER][i]));
+    planes[TOP] = planes[TOP].map((value, i) => value + moved[i]);
+    planes[LOWER] = planes[LOWER].map((value, i) => value - moved[i]);
+    return {...parts, planes};
+  }
+
   /** Lets the colours of the photo have a say where the model is weak. */
   function lookAtColours(body, parts) {
     const {width, height, view} = parts;
     if (!view) return parts;
     const guide = [0, 1, 2].map(k => Float32Array.from({length: width * height}, (_, i) => view[i * 4 + k] / 255));
-    return findFingers(body, findMissedCloth(body, parts, guide), guide);
+    // A tie can have the colour of the trousers, so the chest is checked once more.
+    return findFingers(body, keepTrousersDown(body, mendBorder(body, findMissedCloth(body, parts, guide), guide)), guide);
   }
 
   /** Where each leg is at a height, as a sideways offset from the body's centre line. */
@@ -272,8 +287,8 @@
         }
         if (Number.isNaN(last)) continue;
         // Clothes widen gradually. Once the outline is clear for a while, a sudden step sideways is
-        // something that stands behind the leg.
-        if (clear > 5 && last > reach[i - 1] + .05 * scale) last = reach[i - 1] + .002 * scale;
+        // something that stands behind the leg, unless the body points say that the leg is there.
+        if (clear > 5 && last > reach[i - 1] + .05 * scale && last > start + .15 * scale) last = reach[i - 1] + .002 * scale;
         let hidden = 0;
         for (const extra of [.01, .02, .03]) hidden += reader.share(front, ...at(last + extra * scale)) / 3;
         reach[i] = last;
@@ -285,12 +300,39 @@
   }
 
   /** Below its widest point cloth falls straight down in the photo. It does not follow the body inwards again. */
-  function fallStraight(edge, body, side) {
+  function fallStraight(edge, body, side, first) {
     const line = Float32Array.from(edge), centres = Array.from({length: LEVELS}, (_, i) => body.centre(levelHeight(i)));
-    for (let i = Math.round(levelIndex(1.05)) + 1; i < LEVELS; i++) {
+    for (let i = first + 1; i < LEVELS; i++) {
       const down = Math.max(0, centres[i].y - centres[i - 1].y);
       const drift = (centres[i - 1].x - centres[i].x) * side;             // the body's own lean between two levels
       line[i] = Math.max(edge[i], line[i - 1] + drift - .07 * down);
+    }
+    return line;
+  }
+
+  /**
+   * Hanging cloth has no dents: between two points that push it outwards it runs in a straight line.
+   * Works in the photo, from the given level down, and only ever moves the edge outwards.
+   */
+  function pullTaut(edge, body, side, first, last) {
+    const {across} = body, start = body.centre(levelHeight(first)), hull = [], points = [];
+    for (let i = first; i <= last; i++) {
+      const centre = body.centre(levelHeight(i)), dx = centre.x - start.x, dy = centre.y - start.y;
+      const shift = (dx * across.x + dy * across.y) * side, point = {i, shift, down: dy * across.x - dx * across.y, out: shift + edge[i]};
+      points.push(point);
+      while (hull.length > 1) {
+        const a = hull[hull.length - 2], b = hull[hull.length - 1];
+        if ((b.out - a.out) * (point.down - a.down) > (point.out - a.out) * (b.down - a.down)) break;
+        hull.pop();
+      }
+      hull.push(point);
+    }
+    const line = Float32Array.from(edge);
+    let k = 0;
+    for (const {i, shift, down} of points) {
+      while (k < hull.length - 2 && down > hull[k + 1].down) k++;
+      const a = hull[k], b = hull[Math.min(k + 1, hull.length - 1)], share = b.down > a.down ? (down - a.down) / (b.down - a.down) : 0;
+      line[i] = Math.max(edge[i], mix(a.out, b.out, clamp(share, 0, 1)) - shift);
     }
     return line;
   }
@@ -321,13 +363,16 @@
         least[i] = reach[i] + .004 * scale;
         wanted[i] = Math.max(mix(natural, reach[i] + easeAt(levelHeight(i)), sure[i] * .8), least[i]);
       }
-      const soft = blur(fallStraight(wanted, body, side), LEVELS, 1, 4, 0);
+      const soft = blur(fallStraight(wanted, body, side, top), LEVELS, 1, 4, 0);
       for (let i = top; i < LEVELS; i++) soft[i] = Math.max(soft[i], least[i]);
       return {edge: blur(soft, LEVELS, 1, 1.5, 0), least};
     });
   }
 
-  /** Under a shirt the waist cannot be seen, but the lungi must not stick out beside it. */
+  /**
+   * Under a shirt the waist cannot be seen, but the lungi must not stick out beside it. Below the shirt
+   * it widens little by little, in a straight line to the point where the body or the old clothes are widest.
+   */
   function tuckUnderShirt(body, reader, front, target) {
     const {scale, across} = body, dressed = sumPlanes(reader.planes, [TOP, LOWER, LEG]), bare = sumPlanes(reader.planes, [ARM, LOWER, LEG]);
     // A panjabi reaches far below the waist, and the lungi stays inside it down to its hem.
@@ -338,9 +383,10 @@
       if (covered.length < 3) break;
       shirtHem = height;
     }
-    const first = Math.round(levelIndex(1.22)), last = Math.round(levelIndex(shirtHem - .05));
+    const first = Math.round(levelIndex(1.22)), last = Math.round(levelIndex(shirtHem - .05)), waist = Math.round(levelIndex(1.05));
     target.forEach(({edge, least}, index) => {
       const side = index ? 1 : -1, most = new Float32Array(LEVELS).fill(Infinity), clear = [], hidden = [];
+      let corner = waist;                                // where the lungi comes out from under the shirt on this side
       for (let i = first; i <= last; i++) {
         const centre = body.centre(levelHeight(i));
         // Skin counts as the waist only when there is no shirt. Otherwise it is an arm.
@@ -358,6 +404,7 @@
         const inner = seen - .02 * scale, x = centre.x + across.x * inner * side, y = centre.y + across.y * inner * side;
         const trousers = reader.share(reader.planes[LOWER], x, y) + reader.share(reader.planes[LEG], x, y);
         most[i] = seen + mix(-.012, .012, smooth(.3, .7, trousers)) * scale;
+        if (trousers < .5 && i > waist) corner = i;
         clear.push(i);
       }
       // Where an arm hides the edge of the body, go by the nearest heights at which it can be seen.
@@ -367,12 +414,10 @@
         most[i] = clamp(guess, inner, outer);
       }
       for (let i = 0; i < first; i++) most[i] = most[first];
-      const calm = most.map((value, i) => Math.min(value, edge[i]));
-      const soft = blur(calm, LEVELS, 1, 2.5, 0);
+      const calm = most.map((value, i) => Math.min(value, edge[i])), soft = blur(calm, LEVELS, 1, 2.5, 0);
       for (let i = 0; i <= last; i++) edge[i] = mix(Math.min(soft[i], edge[i]), edge[i], smooth(shirtHem + .05, shirtHem - .05, levelHeight(i)));
-      // Below a shirt or a hand the cloth widens little by little, unless there is something to cover.
       for (let i = first + 1; i < LEVELS; i++) edge[i] = Math.min(edge[i], Math.max(edge[i - 1] + .3 * STEP * scale, least[i]));
-      edge.set(blur(fallStraight(edge, body, side), LEVELS, 1, 1.5, 0));
+      edge.set(blur(pullTaut(fallStraight(edge, body, side, corner), body, side, corner, LEVELS - 1), LEVELS, 1, 1.5, 0));
     });
   }
 
@@ -384,42 +429,60 @@
   }
 
   /**
-   * Trousers often reach the shoe. Lower the hem just enough to cover them, but keep it off the ground.
-   * This goes by the photo, because the ground under two feet is rarely at one height in a picture.
+   * Where the lungi ends at each foot: at the ankle, or lower where trousers must be covered.
+   * The two feet are rarely at one height in a picture, because one stands closer to the camera.
+   * Returns the body height of the hem for any distance from the centre line.
    */
-  function hemHeight(body, reader, target, bottom, photo) {
+  function findHem(body, reader, photo, bottom) {
     const {scale, across} = body, lower = reader.planes[LOWER], foot = reader.planes[FOOT], step = reader.pixel * .5;
-    const at = levelIndex(bottom), centre = body.centre(bottom), search = (body.inFrame ? .26 : .6) * scale;
-    let cuff = -Infinity, sole = -Infinity;
-    for (let offset = -valueAt(target[0], at); offset <= valueAt(target[1], at); offset += step) {
-      const x = centre.x + across.x * offset, hemY = centre.y + across.y * offset;
-      let covered = hemY - .06 * scale, gap = 0;
-      for (let y = covered; y < hemY + search; y += step) {
-        const isFoot = reader.share(foot, x, y) > .5;
-        if (isFoot) sole = Math.max(sole, y - across.y * offset);
-        if (gap < .02 * scale && !isFoot && reader.share(lower, x, y) > .5) { covered = y; gap = 0; } else gap += step;
+    const centre = body.centre(bottom), search = (body.inFrame ? .26 : .6) * scale;
+    const feet = body.ankles.map(ankle => {
+      let cuff = -Infinity, sole = -Infinity;
+      for (let offset = -.08 * scale; offset <= .08 * scale; offset += step) {
+        const x = ankle.x + across.x * offset;
+        let covered = ankle.y - .08 * scale, gap = 0;
+        for (let y = covered; y < ankle.y + search; y += step) {
+          const isFoot = reader.share(foot, x, y) > .5;
+          if (isFoot && y < ankle.y + .26 * scale) sole = Math.max(sole, y);
+          if (gap < .02 * scale && !isFoot && reader.share(lower, x, y) > .5) { covered = y; gap = 0; } else gap += step;
+        }
+        cuff = Math.max(cuff, covered);
       }
-      cuff = Math.max(cuff, covered - across.y * offset);
-    }
-    // When the legs leave the photo, so does the lungi.
-    if (cuff > photo.height - .02 * scale) return Math.min(-.08, heightAt(body, photo.height + .03 * scale));
-    // A lungi ends about a hand's width above the sole of the nearer foot. No trousers reach below that,
-    // so if some seem to, the model has mistaken a piece of them for a shoe.
-    const wanted = cuff > sole ? cuff + .008 * scale : clamp(cuff + .008 * scale, sole - .105 * scale, sole - .02 * scale);
-    return wanted > centre.y ? clamp(heightAt(body, wanted), -.15, bottom) : bottom;
+      const at = (ankle.x - centre.x) * across.x + (ankle.y - centre.y) * across.y;
+      // When a leg leaves the photo, so does the lungi.
+      if (Math.max(cuff, ankle.y) > photo.height - .02 * scale) return {at, y: photo.height + .03 * scale};
+      // No trousers reach below the sole, so if some seem to, the model took a piece of them for a shoe.
+      const ends = Math.max(ankle.y + .02 * scale, cuff + .008 * scale);
+      return {at, y: cuff > sole ? ends : Math.min(ends, sole - .03 * scale)};
+    }).sort((a, b) => a.at - b.at);
+    const [left, right] = feet, apart = right.at - left.at, near = Math.max(left.y, right.y);
+    // Feet behind each other, as from the side: the cloth hangs in front of the nearer one.
+    const together = smooth(.16, .06, apart / scale), most = .36 * apart;
+    const middleY = (left.y + right.y) / 2, half = clamp((right.y - left.y) / 2, -most / 2, most / 2);
+    const ends = [middleY - half, middleY + half].map(y => mix(y, near - .01 * scale, together));
+    return offset => {
+      // Between the feet the hem runs from one to the other, and beyond them it levels out.
+      const share = apart > 1 ? smooth(-.25, 1.25, (offset - left.at) / apart) : .5;
+      return clamp(heightAt(body, mix(ends[0], ends[1], share) - across.y * offset), -.32, .3);
+    };
   }
 
-  /** Trousers can sit higher than usual. Raise the lungi just enough to cover their waistband. */
+  /**
+   * Trousers can sit higher than usual. Raise the lungi just enough to cover their waistband.
+   * It must be that high over a hand's width, because a tie or an open shirt can look like trousers too.
+   */
   function waistHeight(body, reader) {
-    let highest = WAIST;
+    const tops = [];
     for (let spread = -.15; spread < .16; spread += .03) {
+      let top = WAIST;
       for (let height = WAIST - .05; height <= 1.18; height += .01) {
         const centre = body.centre(height), x = centre.x + body.across.x * spread * body.scale, y = centre.y + body.across.y * spread * body.scale;
         if (reader.share(reader.planes[LOWER], x, y) < .5) break;
-        highest = Math.max(highest, height + BELT);
+        top = Math.max(top, height + BELT);
       }
+      tops.push(top);
     }
-    return Math.min(highest, 1.18);
+    return Math.min(tops.sort((a, b) => b - a)[3], 1.18);
   }
 
   // ---------------------------------------------------------------- what stays in front of the cloth
@@ -523,6 +586,7 @@
    * bump at the side does not bend the folds in front, which hang straight.
    */
   function place(cloth, clothReach, body, target, {bottom, hem, waist}) {
+    const lift = (z, end) => z < bottom ? z - bottom + end : z < WAIST ? mix(end, waist, (z - bottom) / (WAIST - bottom)) : z - WAIST + waist;
     const count = cloth.x.length, x = new Float32Array(count), y = new Float32Array(count);
     const centres = Array.from({length: LEVELS + 30}, (_, i) => body.centre(levelHeight(i)));
     const broad = values => blur(values, LEVELS, 1, 11, 0), calmReach = clothReach.map(broad), calmTarget = target.map(broad);
@@ -532,10 +596,9 @@
       return {share, offset: share * (targetLeft + targetRight) - targetLeft};
     };
     for (let i = 0; i < count; i++) {
-      const z = cloth.z[i];
-      const height = z < bottom ? z - bottom + hem
-        : z < WAIST ? mix(hem, waist, (z - bottom) / (WAIST - bottom)) : z - WAIST + waist;
-      const from = levelIndex(z), to = levelIndex(height);
+      const z = cloth.z[i], from = levelIndex(z);
+      // How low the hem is depends on the side, and the side on how wide the cloth is at that height.
+      const rough = across(calmReach, calmTarget, from, levelIndex(lift(z, hem(0))), cloth.x[i]).offset, to = levelIndex(lift(z, hem(rough)));
       const close = across(clothReach, target, from, to, cloth.x[i]), calm = across(calmReach, calmTarget, from, to, cloth.x[i]);
       const offset = mix(calm.offset, close.offset, clamp((2 * close.share - 1) ** 2, 0, 1));
       const at = clamp(to, 0, centres.length - 1.001), low = at | 0, share = at - low;
@@ -550,14 +613,14 @@
   /** Everything that does not depend on the chosen fabric, from the person found in the photo. */
   function fitPerson(photo, body, seen, drapes) {
     const parts = lookAtColours(body, correct(body, seen));
-    const pose = choosePose(drapes, clamp(body.stance, .1, .6), clamp(body.stride, -.55, .55));
+    const pose = choosePose(drapes, clamp(body.stance, .1, .6), clamp(body.stride, -.55, .55), Math.round(Math.abs(body.hip.x + body.hip.y)));
     const cloth = project(drapes, pose, body.turn, cameraDistance(photo, body.scale)), reach = reachOfCloth(cloth);
     const reader = partsReader(parts), covered = sumPlanes(parts.planes, [LOWER, LEG]);
     const front = frontMask(body, parts);
     const sides = hang(body, reach, measureLegs(body, reader, covered, front));
     tuckUnderShirt(body, reader, front, sides);
     const target = sides.map(side => side.edge), from = reach.map((values, side) => keepWaves(values, sides[side]));
-    const hem = hemHeight(body, reader, target, drapes.bottom, photo);
+    const hem = findHem(body, reader, photo, drapes.bottom);
     const waist = waistHeight(body, reader);
     const points = place(cloth, from, body, target, {bottom: drapes.bottom, hem, waist});
     return {drapes, body, pose, cloth, points, target, hem, parts, front, scale: body.scale, clothLength: drapes.top - drapes.bottom, circumference: drapes.circumference};
@@ -573,20 +636,23 @@
     const tilt = Math.atan2(waistRight.y - waistLeft.y, waistRight.x - waistLeft.x);
     const waistHalf = distance(waistLeft, waistRight) / 2, hemHalf = distance(hemLeft, hemRight) / 2;
     const body = {...seen?.body, scale, centre, across: {x: Math.cos(tilt), y: Math.sin(tilt)}, turn: seen?.body.turn ?? 0, inFrame: true};
-    const spread = hemHalf / waistHalf;
+    const spread = hemHalf / waistHalf, slope = (hemRight.y - hemLeft.y) - (waistRight.y - waistLeft.y);
+    // Guides at two heights tilt the hem, just as two feet do.
+    const hemAt = offset => bottom - clamp(offset / hemHalf, -1.2, 1.2) * slope / 2 / scale;
     const pose = seen?.pose ?? choosePose(drapes, clamp(.2 + (spread - 1.05) * .9, .14, .56), 0);
     const cloth = project(drapes, pose, body.turn, cameraDistance(photo, scale)), reach = reachOfCloth(cloth);
     const edge = new Float32Array(LEVELS).map((_, i) => Math.max(4, mix(waistHalf, hemHalf, clamp(share(levelHeight(i)), -.1, 1.1))));
     const from = reach.map(values => blur(values, LEVELS, 1, 6, 0)), target = [edge, edge];
-    const points = place(cloth, from, body, target, {bottom, hem: bottom, waist: WAIST});
-    return {drapes, body, pose, cloth, points, target, hem: bottom, parts: seen?.parts, front: seen?.front, scale, clothLength: drapes.top - bottom, circumference: drapes.circumference};
+    const points = place(cloth, from, body, target, {bottom, hem: hemAt, waist: WAIST});
+    return {drapes, body, pose, cloth, points, target, hem: hemAt, parts: seen?.parts, front: seen?.front, scale, clothLength: drapes.top - bottom, circumference: drapes.circumference};
   }
 
   /** Where the four hand guides sit on an automatic fit. */
   function guidesOf(fit, photo) {
     const {body, target} = fit;
-    return [[1.05, 0], [1.05, 1], [fit.hem, 0], [fit.hem, 1]].map(([height, side]) => {
-      const centre = body.centre(height), offset = valueAt(target[side], levelIndex(height)) * (side ? 1 : -1);
+    return [[1.05, 0], [1.05, 1], [null, 0], [null, 1]].map(([waist, side]) => {
+      const half = height => valueAt(target[side], levelIndex(height)) * (side ? 1 : -1);
+      const height = waist ?? fit.hem(half(fit.hem(0))), centre = body.centre(height), offset = half(height);
       return {
         x: clamp((centre.x + body.across.x * offset) / photo.width, .02, .98),
         y: clamp((centre.y + body.across.y * offset) / photo.height, .025, .975),

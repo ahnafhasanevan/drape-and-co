@@ -21,8 +21,8 @@ static inline float dot(Point a, Point b) { return a.x * b.x + a.y * b.y + a.z *
 static inline float length(Point a) { return std::sqrt(dot(a, a)); }
 
 // How the cotton behaves. Smaller softness means a stiffer link.
-const float BEND_SOFTNESS = 6e-5f, SHEAR_SOFTNESS = 2e-6f;
-const float LAYER_GAP = .0066f;      // two layers of cloth stay this far apart, in metres
+const float BEND_SOFTNESS = 1.2e-4f, SHEAR_SOFTNESS = 2e-6f;
+const float LAYER_GAP = .0048f;      // two layers of cloth stay this far apart, in metres
 const float SKIN_GAP = .005f;        // and this far from the body
 const float FRICTION = .1f, LAYER_FRICTION = .12f;
 const float CALM_PULLING = .97f, CALM_SETTLING = .985f;  // speed kept after one frame

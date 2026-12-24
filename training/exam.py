@@ -34,6 +34,14 @@ def main():
     network = tf.lite.Interpreter(str(TARGET))
     network.allocate_tensors()
     source, target = network.get_input_details()[0]["index"], network.get_output_details()[0]["index"]
+
+    def look(view):
+        network.set_tensor(source, (view / 255).astype(np.float32)[None])
+        network.invoke()
+        scores = network.get_tensor(target)[0]
+        shares = np.exp(scores - scores.max(-1, keepdims=True))
+        return shares / shares.sum(-1, keepdims=True)
+
     results = defaultdict(list)
     for pair in json.loads((WORK / "exam.json").read_text()):
         image = read_photo(WORK / "photos" / f"{pair['photo']}.jpg")
@@ -49,11 +57,11 @@ def main():
         picture = window(image, *area, WIDTH, HEIGHT)
         truth = window(garment.astype(np.uint8) * 255, *area, WIDTH, HEIGHT, outside=0) > 127
         in_photo = window(np.full((rows, columns), 255, np.uint8), *area, WIDTH, HEIGHT, outside=0) > 200
-        network.set_tensor(source, (picture / 255).astype(np.float32)[None])
-        network.invoke()
+        # The shop looks twice, the second time in the mirror, and takes the mean.
+        shares = look(picture) + look(picture[:, ::-1])[:, ::-1]
         # A dress is outlined as one piece, but the network calls its upper half a top.
         wanted = (TOP, LOWER) if pair["garment"]["kind"] == "Dress" else (LOWER,)
-        guess = np.isin(network.get_tensor(target)[0].argmax(-1), wanted) & in_photo
+        guess = np.isin(shares.argmax(-1), wanted) & in_photo
         # Neighbours wear trousers too. Only the parts that touch the outlined garment are compared.
         count, pieces = cv2.connectedComponents(guess.astype(np.uint8))
         guess = np.isin(pieces, [k for k in range(1, count) if truth[pieces == k].mean() > .3])

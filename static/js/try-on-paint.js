@@ -1,66 +1,185 @@
 // Paints the fitted lungi into the photo: fabric, light, shadows, and what stays in front.
 //
-// The simulation stored how much light from every direction reaches each point of the cloth, past its
-// own folds. This file reads the light from the photo and combines the two.
+// The simulation stored how much sky each point of the cloth sees past its own folds, and which suns.
+// This file reads the sun, its strength and its colour from the photo and combines the two.
 (exports => {
   "use strict";
   const {
-    LOWER, ARM, LEG, HEAD, clamp, mix, smooth, median, toLinear, toScreen, levelIndex, blur, sample, valueAt, followEdges, decideByColour,
+    TOP, LOWER, ARM, LEG, HEAD, OTHER, clamp, mix, smooth, median, toLinear, toScreen, levelIndex, blur, sample, valueAt, followEdges, decideByColour,
     heightAt,
   } = (typeof module === "object" ? require("./try-on-body.js") : self).LungiBody;
 
   // ---------------------------------------------------------------- light
 
-  // Spherical harmonics: nine numbers describe soft light from all directions.
-  const harmonics = (x, y, z) => [
-    .282095, .488603 * y, .488603 * z, .488603 * x, 1.092548 * x * y, 1.092548 * y * z,
-    .315392 * (3 * z * z - 1), 1.092548 * x * z, .546274 * (x * x - y * y),
-  ];
-  const OPEN = [1, 2 / 3, 2 / 3, 2 / 3, 1 / 4, 1 / 4, 1 / 4, 1 / 4, 1 / 4];
+  /** The mean light on a round upright limb, seen from the front, when the sun stands `side` radians from the camera. */
+  const roundness = side => ((Math.PI - side) * Math.cos(side) + Math.sin(side)) / 4;
 
-  /** Soft surrounding light plus a main light. Directions: x right, y away from the camera, z up. */
-  function makeLight(direction, main, around, sky) {
-    const length = Math.hypot(...direction), basis = harmonics(...direction.map(value => value / length));
-    const light = basis.map((value, i) => main * Math.PI * value * [1, .95, .95, .95, .62, .62, .62, .62, .62][i]);
-    light[0] += around / .282095;
-    light[2] += sky / .488603;
-    // An open surface facing the camera receives exactly one unit.
-    const facing = harmonics(0, -1, 0).reduce((sum, value, i) => sum + value * OPEN[i] * light[i], 0);
-    return light.map(value => value / facing);
-  }
-
-  /** Turns the light into the frame of the simulated body. */
-  function turnLight(light, turn, mirror) {
-    const c = Math.cos(turn), s = Math.sin(turn), c2 = Math.cos(2 * turn), s2 = Math.sin(2 * turn), side = mirror ? -1 : 1;
-    return [
-      light[0], -light[3] * s + light[1] * c, light[2], (light[3] * c + light[1] * s) * side,
-      (-light[8] * s2 + light[4] * c2) * side, -light[7] * s + light[5] * c, light[6],
-      (light[7] * c + light[5] * s) * side, light[8] * c2 + light[4] * s2,
-    ];
-  }
-
-  /** Reads side light, brightness, colour cast and passing shadows from the photo. */
-  function readLight(photo, parts, body, target) {
-    // The whole scene, for brightness and colour cast.
-    let scene = 0, count = 0;
-    const cast = [0, 0, 0], brightness = at => .2126 * toLinear[photo.data[at]] + .7152 * toLinear[photo.data[at + 1]] + .0722 * toLinear[photo.data[at + 2]];
-    for (let y = 0; y < photo.height; y += 7) for (let x = 0; x < photo.width; x += 7) {
-      const at = (y * photo.width + x) * 4;
-      scene += brightness(at); count++;
-      for (let k = 0; k < 3; k++) cast[k] += toLinear[photo.data[at + k]] ** 3;
+  /**
+   * Light that reaches each point of the fitted cloth, split into sky and sun. Directions: x to the right,
+   * y away from the camera, z up. The simulation knows which of its suns every point can see past the folds.
+   */
+  function lightCloth({drapes, pose, cloth, points, body, scale}, {sun, hard}) {
+    const {sky, sun: seen} = drapes.shapes[pose.index], {rows, columns: wide, depth, from} = cloth, count = depth.length;
+    const {heights, turns} = drapes.suns, bytes = drapes.sunBytes, facing = cloth.mirror ? -1 : 1;
+    const c = Math.cos(body.turn), s = Math.sin(body.turn), turned = ([x, y, z]) => [(c * x + s * y) * facing, c * y - s * x, z];
+    const back = ([x, y, z]) => [c * x * facing - s * y, s * x * facing + c * y, z], wanted = turned(sun);
+    // Hard light comes from one sun and throws clear shadows. Soft light comes from many at once.
+    const lamps = heights.flatMap((height, row) => Array.from({length: turns}, (_, step) => {
+      const up = height * Math.PI / 180, around = step * 2 * Math.PI / turns;
+      const towards = [Math.cos(up) * Math.sin(around), -Math.cos(up) * Math.cos(around), Math.sin(up)];
+      const near = towards[0] * wanted[0] + towards[1] * wanted[1] + towards[2] * wanted[2];
+      return {bit: row * turns + step, towards: back(towards), near};
+    }));
+    const nearest = Math.max(...lamps.map(lamp => lamp.near)), focus = mix(3, 900, hard ** 3);
+    let total = 0;
+    for (const lamp of lamps) total += lamp.share = Math.exp((lamp.near - nearest) * focus);
+    const used = lamps.filter(lamp => lamp.share > .02 * total);
+    const mean = used.reduce((sum, {share, towards: [x, y, z]}) => sum + share * Math.hypot(x, y) * roundness(Math.abs(Math.atan2(x, -y))) * (z > 0 ? 1 : 0), 0);
+    const normal = [0, 1, 2].map(() => new Float32Array(count));
+    for (let row = 0; row < rows; row++) for (let column = 0; column < wide; column++) {
+      const i = row * wide + column, a = row ? i - wide : i, b = row < rows - 1 ? i + wide : i;
+      // The first and the last column are the same thread at the back.
+      const l = column ? i - 1 : i + wide - 2, r = column < wide - 1 ? i + 1 : i - wide + 2;
+      const dx = (points.x[b] - points.x[a]) / scale, dy = depth[b] - depth[a], dz = (points.y[a] - points.y[b]) / scale;
+      const ex = (points.x[r] - points.x[l]) / scale, ey = depth[r] - depth[l], ez = (points.y[l] - points.y[r]) / scale;
+      const nx = dy * ez - dz * ey, ny = dz * ex - dx * ez, nz = dx * ey - dy * ex, size = facing / (Math.hypot(nx, ny, nz) || 1);
+      normal[0][i] = nx * size; normal[1][i] = ny * size; normal[2][i] = nz * size;
     }
-    scene /= count;
-    const norm = cast.map(value => Math.cbrt(value / count) + .02), grey = (norm[0] + norm[1] + norm[2]) / 3;
-    const tint = norm.map(value => clamp((value / grey) ** .45, .84, 1.16));
-    const {skin, slope, shade} = parts ? readShadows(photo, parts, body, target) : {skin: [], slope: 0, shade: () => 1};
+    const direct = new Float32Array(count);
+    for (const {bit, share, towards: [x, y, z]} of used) {
+      let lit = new Float32Array(count);
+      for (let i = 0; i < count; i++) lit[i] = seen[from[i] * bytes + (bit >> 3)] >> (bit & 7) & 1;
+      if (used.length < 8) lit = smoothOnCloth(lit, rows, wide);
+      for (let i = 0; i < count; i++) direct[i] += share * lit[i] * Math.max(0, normal[0][i] * x + normal[1][i] * y + normal[2][i] * z);
+    }
+    const sunny = mix(.42, .70, hard), fromAbove = turned([0, 0, 1]), result = {sky: new Float32Array(count), sun: new Float32Array(count)};
+    for (let i = 0; i < count; i++) {
+      const at = from[i] * 4, open = sky[at] * drapes.sky / 127, above = sky[at + 3] * drapes.sky / 127 * fromAbove[2];
+      // Light bouncing between folds keeps deep creases from turning black.
+      result.sky[i] = (1 - sunny) * Math.max(.05, open + .45 * above + .25 * (1 - open));
+      result.sun[i] = sunny * direct[i] / Math.max(.1 * total, mean) + .03 * (1 - open);
+    }
+    return result;
+  }
 
-    const skinLevel = skin.length > 40 ? median(skin) : NaN;
-    const cues = [[Math.log((scene + .01) / .20), .35], [0, .35]];
-    if (skinLevel > 0) cues.push([Math.log((skinLevel + .005) / .24), .5]);
-    const level = Math.exp(clamp(cues.reduce((sum, [value, share]) => sum + value * share, 0) / cues.reduce((sum, cue) => sum + cue[1], 0), -1.2, .28));
-    // Folds only show when light comes a little from the side, as it nearly always does.
-    const sideways = (slope < 0 ? -1 : 1) * clamp(Math.abs(slope) * 1.5, .45, 1);
-    return {light: makeLight([sideways, -.60, .66], 1.25, .16, .03), tint, level, slope, shade};
+  /** A point sees the sun or not, which gives saw-toothed shadows. This rounds them along the threads. */
+  function smoothOnCloth(values, rows, wide) {
+    let from = values;
+    for (let pass = 0; pass < 2; pass++) {
+      const across = new Float32Array(from.length), down = new Float32Array(from.length);
+      for (let row = 0; row < rows; row++) for (let column = 0; column < wide; column++) {
+        const i = row * wide + column, l = column ? i - 1 : i + wide - 2, r = column < wide - 1 ? i + 1 : i - wide + 2;
+        across[i] = (from[l] + 2 * from[i] + from[r]) / 4;
+      }
+      for (let i = 0; i < from.length; i++) {
+        down[i] = (across[i < wide ? i : i - wide] + 2 * across[i] + across[i + wide < from.length ? i + wide : i]) / 4;
+      }
+      from = down;
+    }
+    return from;
+  }
+
+  /**
+   * Finds the sun by bare arms and shins, which are round: in hard light from the front they are bright in
+   * the middle and dark at both sides, in side light on one side only, and in soft light nearly even.
+   */
+  function readSun(photo, parts, body) {
+    const {width, height, planes, window} = parts, kx = width / window.width, ky = height / window.height, {scale} = body, found = [];
+    const isSkin = (plane, x, y) => sample(plane, width, height, (x - window.x) * kx - .5, (y - window.y) * ky - .5) > .6;
+    const limbs = [0, 1].flatMap(side => [
+      [body.elbows[side], body.wrists[side], ARM, .09], [body.knees[side], body.ankles[side], LEG, .12], [body.hips[side], body.knees[side], LEG, .16],
+    ]);
+    for (const [from, to, kind, reach] of limbs) {
+      const long = Math.hypot(to.x - from.x, to.y - from.y);
+      if (long < .08 * scale) continue;
+      const turn = to.y > from.y ? 1 : -1, ax = (to.y - from.y) / long * turn, ay = -(to.x - from.x) / long * turn, spots = [];
+      for (let k = 0; k < 30; k++) {
+        const share = .12 + .76 * k / 29, cx = mix(from.x, to.x, share), cy = mix(from.y, to.y, share), ends = [-1, 1].map(side => {
+          let offset = 0;
+          while (offset < reach * scale && isSkin(planes[kind], cx + ax * (offset + 1) * side, cy + ay * (offset + 1) * side)) offset++;
+          return offset * side;
+        });
+        const half = (ends[1] - ends[0]) / 2, middleOf = (ends[1] + ends[0]) / 2;
+        if (half < 3) continue;
+        for (let offset = ends[0]; offset <= ends[1]; offset++) {
+          const across = (offset - middleOf) / half, x = Math.round(cx + ax * offset), y = Math.round(cy + ay * offset);
+          if (Math.abs(across) > .86 || x < 0 || y < 0 || x >= photo.width || y >= photo.height) continue;
+          spots.push([across, Math.sqrt(1 - across * across), brightness(photo, (y * photo.width + x) * 4)]);
+        }
+      }
+      if (spots.length < 90) continue;
+      const [even, side, front] = fitPlane(spots), typical = even + .8 * front;
+      if (typical > .004) found.push({side: side / typical, front: front / typical, weight: Math.sqrt(spots.length)});
+    }
+    if (!found.length) return null;
+    const middleOf = key => {
+      const sorted = [...found].sort((a, b) => a[key] - b[key]), half = sorted.reduce((sum, limb) => sum + limb.weight, 0) / 2;
+      let sum = 0;
+      return sorted.find(limb => (sum += limb.weight) >= half)[key];
+    };
+    return {side: middleOf("side"), front: middleOf("front"), limbs: found.length};
+  }
+
+  /** Best fit of value = a + b x + c y that is not misled by a few odd spots. */
+  function fitPlane(spots) {
+    let answer = [0, 0, 0], weights = spots.map(() => 1);
+    for (let round = 0; round < 5; round++) {
+      const m = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+      spots.forEach(([x, y, value], i) => {
+        const row = [1, x, y];
+        for (let a = 0; a < 3; a++) {
+          for (let b = 0; b < 3; b++) m[a][b] += weights[i] * row[a] * row[b];
+          m[a][3] += weights[i] * row[a] * value;
+        }
+      });
+      for (let a = 0; a < 3; a++) {
+        m[a][a] += 1e-9;
+        for (let b = 0; b < 3; b++) if (b !== a) {
+          const share = m[b][a] / m[a][a];
+          for (let k = a; k < 4; k++) m[b][k] -= share * m[a][k];
+        }
+      }
+      answer = m.map((row, a) => row[3] / row[a]);
+      const errors = spots.map(([x, y, value]) => Math.abs(answer[0] + answer[1] * x + answer[2] * y - value)), usual = 1.2 * median(errors) + 1e-5;
+      weights = errors.map(error => 1 / Math.sqrt(1 + (error / usual) ** 2));
+    }
+    return answer;
+  }
+
+  const brightness = ({data}, at) => .2126 * toLinear[data[at]] + .7152 * toLinear[data[at + 1]] + .0722 * toLinear[data[at + 2]];
+
+  /** Reads the sun, the brightness, the colour of the light and passing shadows from the photo. */
+  function readLight(photo, parts, body, target) {
+    const area = parts?.window ?? {x: 0, y: 0, width: photo.width, height: photo.height};
+    const x0 = Math.max(0, Math.floor(area.x - .3 * area.width)), x1 = Math.min(photo.width, area.x + 1.3 * area.width);
+    const y0 = Math.max(0, Math.floor(area.y + .15 * area.height)), y1 = Math.min(photo.height, area.y + area.height);
+    const around = [], white = [0, 0, 0];
+    let pale = 0;
+    for (let y = y0; y < y1; y += 4) for (let x = x0; x < x1; x += 4) around.push(brightness(photo, (y * photo.width + x) * 4));
+    const usual = around.length ? median(around) : .2, mean = around.reduce((sum, value) => sum + value, 0) / Math.max(1, around.length);
+    // The colour of the light shows on pale grey things. Sand, grass and sky have a colour of their own.
+    for (let y = y0; y < y1; y += 4) for (let x = x0; x < x1; x += 4) {
+      const at = (y * photo.width + x) * 4, rgb = [0, 1, 2].map(k => toLinear[photo.data[at + k]]), most = Math.max(...rgb);
+      if (most < usual || most > .97 || most - Math.min(...rgb) > .3 * most) continue;
+      rgb.forEach((value, k) => { white[k] += value / most; });
+      pale++;
+    }
+    const grey = (white[0] + white[1] + white[2]) / 3;
+    const tint = pale > .04 * around.length ? white.map(value => clamp((value / grey) ** .5, .93, 1.07)) : [1, 1, 1];
+    const {skin, slope, shade} = parts ? readShadows(photo, parts, body, target) : {skin: [], slope: 0, shade: () => 1};
+    // The surroundings tell how bright the light is. Skin has a smaller say, because it comes in all shades:
+    // two people in the same light must get the same lungi. It only helps in front of white or black walls.
+    const cues = [[clamp(Math.log((mean + .01) / .27), -1, .75), .5], [0, .2]];
+    if (skin.length > 40) cues.push([Math.log((median(skin) + .005) / .2), .3]);
+    const level = Math.exp(clamp(cues.reduce((sum, [value, share]) => sum + value * share, 0) / cues.reduce((sum, cue) => sum + cue[1], 0), -1.2, .62));
+
+    const seen = parts && body.elbows ? readSun(photo, parts, body) : null;
+    const hard = seen ? smooth(.45, 1.9, Math.hypot(seen.side, Math.max(0, seen.front))) : .4;
+    const side = seen ? Math.atan2(seen.side, Math.max(.35, seen.front)) : Math.atan(slope * 1.5);
+    // Folds hardly show when the light comes straight from the camera, so it always comes a little from one side.
+    const least = mix(.55, .28, hard), angle = (side < 0 ? -1 : 1) * clamp(Math.abs(side) * 1.2, least, 1.05), up = 50 * Math.PI / 180;
+    const sun = [Math.sin(angle) * Math.cos(up), -Math.cos(angle) * Math.cos(up), Math.sin(up)];
+    return {sun, hard, tint, level, shade};
   }
 
   /** Shadows and side light that already fall on this person's legs. */
@@ -81,7 +200,7 @@
         if (n < 5) continue;
         inside[i] = 1;
         bright[i] = (.2126 * r + .7152 * g + .0722 * b) / n;
-        if (planes[ARM][i] + planes[HEAD][i] * .5 > .8) skin.push(bright[i]);
+        if (planes[ARM][i] > .8) skin.push(bright[i]);
       }
     }
     // Each material on the legs is compared with itself, so a dark stripe is not mistaken for a shadow.
@@ -210,9 +329,9 @@
   // ---------------------------------------------------------------- painting
 
   /** Draws the cloth surface with depth. Every photo pixel is split in four for smooth edges and fine checks. */
-  function rasterize(points, cloth, energy, box, split) {
+  function rasterize(points, cloth, {sky, sun}, box, split) {
     const width = box.width * split, height = box.height * split, size = width * height;
-    const near = new Float32Array(size).fill(Infinity), u = new Float32Array(size), v = new Float32Array(size), e = new Float32Array(size);
+    const near = new Float32Array(size).fill(Infinity), u = new Float32Array(size), v = new Float32Array(size), e = new Float32Array(size), direct = new Float32Array(size);
     const {rows, columns, depth} = cloth, facing = cloth.mirror ? -1 : 1;
     const X = new Float32Array(points.x.length), Y = new Float32Array(points.y.length);
     for (let i = 0; i < X.length; i++) {
@@ -242,7 +361,9 @@
           near[at] = d;
           u[at] = cloth.u[a] * shareA + cloth.u[b] * shareB + cloth.u[c] * shareC;
           v[at] = cloth.v[a] * shareA + cloth.v[b] * shareB + cloth.v[c] * shareC;
-          e[at] = (energy[a] * shareA + energy[b] * shareB + energy[c] * shareC) * dim;
+          const lit = (sun[a] * shareA + sun[b] * shareB + sun[c] * shareC) * dim;
+          e[at] = (sky[a] * shareA + sky[b] * shareB + sky[c] * shareC) * dim + lit;
+          direct[at] = lit / Math.max(1e-4, e[at]);
         }
       }
     };
@@ -251,36 +372,7 @@
       triangle(a, b, b + 1);
       triangle(a, b + 1, a + 1);
     }
-    return {near, u, v, e, width, height};
-  }
-
-  /** Creases are darker and ridges lighter than their surroundings. Read that from the drawn depth. */
-  function carveFolds(surface, unit) {
-    const {near, e, width, height} = surface, size = width * height;
-    const inside = new Float32Array(size), depth = new Float32Array(size);
-    for (let i = 0; i < size; i++) if (near[i] !== Infinity) { inside[i] = 1; depth[i] = near[i]; }
-    for (const [sigma, strength, limit] of [[.010, 32, .34], [.032, 12, .40]]) {
-      const share = blur(inside, width, height, sigma * unit), around = blur(depth, width, height, sigma * unit);
-      for (let i = 0; i < size; i++) {
-        if (!inside[i]) continue;
-        const behind = near[i] - around[i] / share[i];        // metres behind its surroundings
-        e[i] *= Math.exp(-clamp(behind * strength, -limit * .5, limit * 1.6));
-      }
-    }
-  }
-
-  /** Light that reaches each point of the cloth. */
-  function lightCloth(drapes, pose, cloth, light, turn) {
-    const turned = turnLight(light, turn, pose.mirror).map((value, k) => value * drapes.light[k] / 127);
-    const transfer = drapes.transfer[pose.index], energy = new Float32Array(cloth.from.length), open = drapes.light[0] / 127 / .282095;
-    for (let i = 0; i < energy.length; i++) {
-      const at = cloth.from[i] * 9;
-      let sum = 0;
-      for (let k = 0; k < 9; k++) sum += turned[k] * transfer[at + k];
-      // Light bouncing between folds keeps deep creases from turning black.
-      energy[i] = Math.max(.02, sum) + .10 * (1 - transfer[at] * open);
-    }
-    return energy;
+    return {near, u, v, e, direct, width, height};
   }
 
   /** Softens a layer by less than a few pixels. The three box blurs are too coarse for that. */
@@ -336,9 +428,9 @@
     const {pixels, width: tw, height: th} = level, size = box.width * box.height, count = split * split;
     // A whole number of repeats, so that the pattern also meets at the back.
     const across = Math.max(1, Math.round(circumference / (fabric.aspect * clothLength))) * tw / circumference;
-    const cover = new Float32Array(size), red = new Float32Array(size), green = new Float32Array(size), blue = new Float32Array(size);
+    const cover = new Float32Array(size), red = new Float32Array(size), green = new Float32Array(size), blue = new Float32Array(size), direct = new Float32Array(size);
     for (let y = 0; y < box.height; y++) for (let x = 0; x < box.width; x++) {
-      let r = 0, g = 0, b = 0, n = 0;
+      let r = 0, g = 0, b = 0, n = 0, sunny = 0;
       for (let k = 0; k < count; k++) {
         const at = (y * split + Math.floor(k / split)) * surface.width + x * split + k % split;
         if (surface.near[at] === Infinity) continue;
@@ -351,63 +443,89 @@
         r += pixels[p] * w00 + pixels[q] * w10 + pixels[p + down] * w01 + pixels[q + down] * w11;
         g += pixels[p + 1] * w00 + pixels[q + 1] * w10 + pixels[p + down + 1] * w01 + pixels[q + down + 1] * w11;
         b += pixels[p + 2] * w00 + pixels[q + 2] * w10 + pixels[p + down + 2] * w01 + pixels[q + down + 2] * w11;
+        sunny += surface.direct[at];
         n++;
       }
       const i = y * box.width + x;
-      cover[i] = n / count; red[i] = r / count; green[i] = g / count; blue[i] = b / count;
+      cover[i] = n / count; red[i] = r / count; green[i] = g / count; blue[i] = b / count; direct[i] = n ? sunny / n : 0;
     }
-    return [cover, red, green, blue];
+    return {layers: [cover, red, green, blue], direct};
   }
 
   /** Hands and shirt, snapped to their real edges, and the soft shadow they throw on the cloth. */
-  function whatIsInFront(photo, {parts, front, scale}, box) {
-    if (!front) return {hides: () => 0, shadow: () => 0};
+  function whatIsInFront(photo, {parts, front, body, scale}, box, {sun, hard}) {
+    if (!front) return {hides: () => 0, shadow: () => 0, touch: () => 0, own: (x, y, k, value) => value};
     const {window} = parts, reduce = Math.max(1, window.width / parts.width / 1.6), spread = Math.max(1, Math.floor(reduce));
     const w = Math.ceil(box.width / reduce) + 1, h = Math.ceil(box.height / reduce) + 1;
-    const guide = [0, 1, 2].map(() => new Float32Array(w * h)), coarse = new Float32Array(w * h), old = new Float32Array(w * h);
+    const guide = [0, 1, 2].map(() => new Float32Array(w * h)), shirt = new Float32Array(w * h), hands = new Float32Array(w * h);
+    const old = new Float32Array(w * h), beside = new Float32Array(w * h);
     const kx = parts.width / window.width, ky = parts.height / window.height;
+    const at = (plane, px, py) => sample(plane, parts.width, parts.height, (px + .5 - window.x) * kx - .5, (py + .5 - window.y) * ky - .5);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const px = box.x + x * reduce, py = box.y + y * reduce, i = y * w + x;
       for (let dy = 0; dy < spread; dy++) for (let dx = 0; dx < spread; dx++) {
         const row = clamp(Math.round(py - (spread - 1) / 2 + dy), 0, photo.height - 1);
-        const at = (row * photo.width + clamp(Math.round(px - (spread - 1) / 2 + dx), 0, photo.width - 1)) * 4;
-        for (let k = 0; k < 3; k++) guide[k][i] += photo.data[at + k] / 255;
+        const from = (row * photo.width + clamp(Math.round(px - (spread - 1) / 2 + dx), 0, photo.width - 1)) * 4;
+        for (let k = 0; k < 3; k++) guide[k][i] += photo.data[from + k] / 255;
       }
       for (let k = 0; k < 3; k++) guide[k][i] /= spread * spread;
-      const read = plane => sample(plane, parts.width, parts.height, (px + .5 - window.x) * kx - .5, (py + .5 - window.y) * ky - .5);
-      coarse[i] = read(front);
-      old[i] = read(parts.planes[LOWER]) + read(parts.planes[LEG]);
+      const inFront = at(front, px, py), leg = at(parts.planes[LEG], px, py), top = at(parts.planes[TOP], px, py);
+      const skin = at(parts.planes[ARM], px, py) + leg, thing = top + at(parts.planes[HEAD], px, py) + at(parts.planes[OTHER], px, py);
+      hands[i] = inFront * smooth(.35, .65, skin / (skin + thing + .01));
+      shirt[i] = inFront - hands[i];
+      old[i] = at(parts.planes[LOWER], px, py) + leg;
+      beside[i] = Math.max(0, 1 - inFront - top);
     }
-    // The model is too coarse for the tip of a shirt or the gap between its two halves.
-    const mask = decideByColour(coarse, old, guide, w, h, .06 * scale / reduce, 1);
+    // The model is too coarse for the tip of a shirt, the gap between its two halves, or single fingers.
+    // Skin and shirt are compared with the old clothes one by one, since there is much more shirt than skin.
+    const sharpShirt = decideByColour(shirt, old, guide, w, h, .06 * scale / reduce, 1);
+    const sharpHands = decideByColour(hands, beside, guide, w, h, .035 * scale / reduce, 1.6, .7);
+    // Next to the shirt a gap beside the arm shows the background. Only below the shirt it shows the lungi.
+    const besideShirt = Array.from({length: h}, (_, y) => {
+      const centre = body.centre(heightAt(body, box.y + y * reduce));
+      return smooth(.45, .55, [-.06, 0, .06].reduce((sum, offset) => sum + at(parts.planes[TOP], centre.x + offset * scale, centre.y) / 3, 0));
+    });
+    const mask = sharpShirt.map((value, i) => {
+      const hand = Math.max(sharpHands[i], smooth(.25, .5, hands[i]) * besideShirt[Math.floor(i / w)]);
+      return Math.min(1, value + hand);
+    });
     const snapped = followEdges(guide, mask, w, h, 3.2, .0012), around = blur(mask, w, h, 1.1);
-    const cast = blur(mask, w, h, .016 * scale / reduce), drop = .017 * scale / reduce;
+    // A shirt or hand is about three centimetres in front of the cloth, so its shadow falls a little aside and lower.
+    const apart = .03 * scale / reduce / Math.max(.3, -sun[1]), aside = -sun[0] * apart, lower = sun[2] * apart;
+    const cast = blur(mask, w, h, mix(.013, .003, hard) * scale / reduce), contact = blur(mask, w, h, .012 * scale / reduce);
+    // At a soft edge the photo still holds some of the old clothes. The colour further inside is clean.
+    const inner = mask.map(value => smooth(.6, .98, value) + 1e-6), weight = blur(inner, w, h, 1.7);
+    const clean = guide.map(plane => blur(plane.map((value, i) => value * inner[i]), w, h, 1.7).map((value, i) => value / weight[i]));
     return {
       hides: (x, y, r, g, b) => {
         // Colour alone could still mistake a pale flower below the shirt for the shirt.
         const close = sample(around, w, h, x / reduce, y / reduce);
-        return clamp(smooth(.22, .78, snapped(x / reduce, y / reduce, r, g, b)), smooth(.78, .95, close), smooth(.07, .28, close));
+        return clamp(smooth(.30, .85, snapped(x / reduce, y / reduce, r, g, b)), smooth(.80, .96, close), smooth(.10, .32, close));
       },
-      shadow: (x, y) => sample(cast, w, h, x / reduce, y / reduce - drop),
+      own: (x, y, k, value, share) => mix(value, sample(clean[k], w, h, x / reduce, y / reduce) * 255, share),
+      shadow: (x, y) => smooth(.2, .8, sample(cast, w, h, x / reduce - aside, y / reduce - lower)),
+      touch: (x, y) => sample(contact, w, h, x / reduce, y / reduce - .008 * scale / reduce),
     };
   }
+
+  /** Very bright cloth keeps its pattern, as in a phone photo, instead of turning into a white spot. */
+  const tone = value => toScreen(value < .5 ? value : .5 + .5 * (1 - Math.exp((.5 - value) / .5)));
 
   /** Paints the lungi into a copy of the photo. */
   function paint(photo, fit, fabric) {
     const {body, scale} = fit, {width, height} = photo, split = 2;
     const light = fit.light ??= readLight(photo, fit.parts, body, fit.target);
-    fit.energy ??= lightCloth(fit.drapes, fit.pose, fit.cloth, light.light, body.turn);
+    fit.energy ??= lightCloth(fit, light);
     const out = new Uint8ClampedArray(photo.data), box = boxAround(fit.points, photo, Math.ceil(.09 * scale) + 3);
     if (box.width < 4 || box.height < 4) return {data: out, width, height};
 
     const surface = rasterize(fit.points, fit.cloth, fit.energy, box, split);
-    carveFolds(surface, scale * split);
-    const layers = layFabric(surface, fabric, fit, box, split), {softness, grain} = readTexture(photo, box);
+    const {layers, direct} = layFabric(surface, fabric, fit, box, split), {softness, grain} = readTexture(photo, box);
     // The drawing is as sharp as the photo. It already has a little softness of its own.
     const [alpha, red, green, blue] = layers.map(layer => soften(layer, box.width, box.height, Math.sqrt(softness ** 2 - .35 ** 2)));
-    const front = whatIsInFront(photo, fit, box);
+    const front = whatIsInFront(photo, fit, box, light);
     const under = blur(layers[0], box.width, box.height, .02 * scale), step = Math.round(.018 * scale);
-    const floor = body.centre(fit.hem).y - .03 * scale, [tr, tg, tb] = light.tint.map(value => value * light.level);
+    const floor = Math.min(...[-.12, 0, .12].map(offset => body.centre(fit.hem(offset * scale)).y)) - .03 * scale, [tr, tg, tb] = light.tint.map(value => value * light.level);
     const random = dice(1);
     let grains = 0;
     for (let y = 0; y < box.height; y++) {
@@ -415,7 +533,7 @@
       for (let x = 0; x < box.width; x++) {
         const i = y * box.width + x, at = ((box.y + y) * width + box.x + x) * 4, a = alpha[i];
         let r = photo.data[at], g = photo.data[at + 1], b = photo.data[at + 2];
-        const mask = a > .003 ? a * (1 - front.hides(x, y, r / 255, g / 255, b / 255)) : 0;
+        const hidden = a > .003 ? front.hides(x, y, r / 255, g / 255, b / 255) : 0, mask = a * (1 - hidden);
         if (near && a < .996 && y >= step) {
           // The hem shades the feet and the ground just below it.
           const dark = 1 - near * under[i - step * box.width] * (1 - a);
@@ -424,12 +542,15 @@
           }
         }
         if (mask > .003) {
-          const hidden = 1 - mask / a, shadow = front.shadow(x, y);
-          const shade = light.shade(box.x + x + .5, box.y + y + .5) / a * (1 - .45 * clamp(shadow * 1.25 - hidden * .3, 0, 1));
+          const shade = light.shade(box.x + x + .5, box.y + y + .5) / a
+            * (1 - .92 * direct[i] * front.shadow(x, y)) * (1 - .30 * front.touch(x, y));
           grains = grains * .35 + random() * 2.6;
-          r = mix(r, toScreen(red[i] * tr * shade) + grain * grains, mask);
-          g = mix(g, toScreen(green[i] * tg * shade) + grain * grains, mask);
-          b = mix(b, toScreen(blue[i] * tb * shade) + grain * grains, mask);
+          // Only where shirt and lungi really mix. A trace of lungi is not worth touching the photo for.
+          const mixed = hidden > .01 ? smooth(.08, .3, mask) * smooth(1, .75, hidden) : 0;
+          if (mixed) { r = front.own(x, y, 0, r, mixed); g = front.own(x, y, 1, g, mixed); b = front.own(x, y, 2, b, mixed); }
+          r = mix(r, tone(red[i] * tr * shade) + grain * grains, mask);
+          g = mix(g, tone(green[i] * tg * shade) + grain * grains, mask);
+          b = mix(b, tone(blue[i] * tb * shade) + grain * grains, mask);
         }
         out[at] = r; out[at + 1] = g; out[at + 2] = b;
       }

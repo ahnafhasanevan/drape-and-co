@@ -62,11 +62,12 @@ class TryOnFileTests(SimpleTestCase):
         content = static_file("models/lungi-drapes.bin").read_bytes()
         length = int.from_bytes(content[:4], "little")
         header = json.loads(content[4:4 + length])
-        self.assertEqual(len(header["light"]), 9)
         self.assertGreaterEqual(len(header["poses"]), 6)
-        # Every point has a position of three 16-bit numbers and nine 8-bit numbers of light, in every pose.
+        # Every point has a position of three 16-bit numbers, four 8-bit numbers for the sky, and one bit
+        # for each place where the sun can stand, in every pose.
+        suns = len(header["suns"]["heights"]) * header["suns"]["turns"]
         points = header["rows"] * header["columns"] * len(header["poses"])
-        self.assertEqual(len(content), 4 + length + points * (6 + 9))
+        self.assertEqual(len(content), 4 + length + points * (6 + 4 + (suns + 7) // 8))
 
 
 class CatalogTests(TestCase):

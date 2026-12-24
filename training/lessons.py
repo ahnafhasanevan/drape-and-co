@@ -134,7 +134,20 @@ def label(image, garment, person, kind, joints, model):
     else:
         answer[~body & (seen > 0) & near_body & (shares[..., 0] < .35)] = UNSURE
     answer[~in_photo] = UNSURE
+    answer = own_shirt_only(answer, shoulder, hip, torso)
     return (picture, answer, np.hstack([joints, visibility])) if (answer == LOWER).sum() >= 150 else None
+
+
+def own_shirt_only(answer, shoulder, hip, torso):
+    """The six-part model knows only "clothes", so people beside the wearer would count as one large shirt,
+    trousers included. Whatever does not belong to the wearer's chest teaches nothing."""
+    down = (GRID_Y - shoulder[1]) / (hip[1] - shoulder[1])
+    aside = np.abs(GRID_X - shoulder[0] - (hip[0] - shoulder[0]) * np.clip(down, 0, 1))
+    shirt = answer == TOP
+    pieces = cv2.connectedComponents(shirt.astype(np.uint8))[1]
+    chest = np.unique(pieces[shirt & (aside < .33 * torso) & (down > 0) & (down < 1.05)])
+    answer[shirt & (~np.isin(pieces, chest) | ((down > 1.12) & (aside > .62 * torso)))] = UNSURE
+    return answer
 
 
 def outline(name, size):

@@ -11,9 +11,10 @@ const {prepareFabric, paint} = self.LungiPaint;
 
 const PARTS_WIDTH = 192, PARTS_HEIGHT = 288;    // the size the parts model was trained on
 const DRAFT = 560;                              // longest side while a guide is being dragged
-// How well clothes and body points must agree. Standing people reach .66 and more, a wall or a cat .58 at
-// most. A body read from the clothes alone needs a little more: .79 and more against .77.
+// How well clothes and body points must agree. Standing people reach .67 and more, a wall or a cat .66 at most.
+// A body read from the clothes alone needs a little more.
 const CLEAR = .6, CLEAR_CLOTHES = .75;
+const SMALLEST = 45;                            // pixels to a metre: anyone smaller is not even 80 pixels tall
 
 let photo, draft, automatic;
 const fabrics = new Map();
@@ -106,10 +107,23 @@ function lookCloser(pose) {
 /** What each part of the person's picture shows: shirt, trousers, arms, legs, shoes and so on. */
 function readParts(segmenter, window) {
   const view = resample(photo, window, PARTS_WIDTH, PARTS_HEIGHT);
+  return {width: PARTS_WIDTH, height: PARTS_HEIGHT, planes: segment(segmenter, view), window, view: view.data};
+}
+
+function segment(segmenter, view) {
   const {confidenceMasks} = segmenter.segment(image(view));
   const planes = confidenceMasks.slice(0, CLASSES).map(mask => Float32Array.from(mask.getAsFloat32Array()));
   confidenceMasks.forEach(mask => mask.close());
-  return {width: PARTS_WIDTH, height: PARTS_HEIGHT, planes, window, view: view.data};
+  return planes;
+}
+
+/** Looks once more in the mirror. What the model says both times is more reliable than one look. */
+function lookTwice(segmenter, parts) {
+  const {width, height, view} = parts, mirrored = new Uint8ClampedArray(view.length);
+  const from = new Uint32Array(view.buffer), to = new Uint32Array(mirrored.buffer), other = i => i - i % width + width - 1 - i % width;
+  for (let i = 0; i < to.length; i++) to[i] = from[other(i)];
+  const second = segment(segmenter, {data: mirrored, width, height});
+  return {...parts, planes: parts.planes.map((plane, kind) => plane.map((value, i) => (value + second[kind][other(i)]) / 2))};
 }
 
 /**
@@ -153,7 +167,7 @@ async function fitAutomatically() {
   person ||= lookCloser(pose);
   let found;
   if (person) {
-    const parts = readParts(segmenter, partsWindow(person.points, width, height));
+    const parts = lookTwice(segmenter, readParts(segmenter, partsWindow(person.points, width, height)));
     found = {body: person.body, parts, sure: agreement(person.body, parts, photo)};
   }
   if (!found || found.sure < .35 || !showsHead(segmenter, found)) {
@@ -163,11 +177,11 @@ async function fitAutomatically() {
     const clothes = readClothes(segmenter);
     if (clothes && clothes.sure > Math.max(CLEAR_CLOTHES, found?.sure > CLEAR ? 0 : (found?.sure || 0) + .1)) {
       if (found && Math.abs(found.body.turn) > 2) clothes.body.turn = Math.PI;
-      found = clothes;
+      found = {...clothes, parts: lookTwice(segmenter, clothes.parts)};
     }
   }
   if (!found) return {reason: "person"};
-  if (found.sure < CLEAR) return {reason: found.body.hip.y > .9 * height ? "waist" : "unclear"};
+  if (found.sure < CLEAR || found.body.scale < SMALLEST) return {reason: found.body.hip.y > .9 * height ? "waist" : "unclear"};
   automatic = fitPerson(photo, found.body, found.parts, shapes);
   return {guides: guidesOf(automatic, photo)};
 }

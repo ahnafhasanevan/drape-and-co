@@ -166,13 +166,17 @@
    * Corrects the edge of an area by colour. The parts model is coarse and not always sure, so near the
    * edge the colours of the area and of what lies beside it decide, as far as they differ.
    * Both maps go from 0 to 1. The guide holds the red, green and blue of the photo, also from 0 to 1.
+   * `clear` is the share of known pixels that colour must tell apart correctly before it is trusted.
    */
-  function decideByColour(area, beside, guide, width, height, reach, strength) {
-    const size = width * height, BINS = 16, near = blur(area, width, height, reach), bins = new Uint16Array(size);
-    const counts = [new Float32Array(BINS ** 3), new Float32Array(BINS ** 3)], known = [[], []];
+  function decideByColour(area, beside, guide, width, height, reach, strength, clear = .6) {
+    // Colours are sorted by brightness and tint. Pale tints are kept apart finely, because clothes are often pale.
+    const LIGHT = 10, TINT = 22, BINS = LIGHT * TINT * TINT, size = width * height;
+    const tint = value => clamp((Math.sign(value) * Math.sqrt(Math.abs(value)) * .62 + .5) * TINT | 0, 0, TINT - 1);
+    const near = blur(area, width, height, reach), bins = new Uint16Array(size);
+    const counts = [new Float32Array(BINS), new Float32Array(BINS)], known = [[], []];
     for (let i = 0; i < size; i++) {
-      const [r, g, b] = guide.map(plane => Math.min(BINS - 1, plane[i] * BINS | 0));
-      bins[i] = (r * BINS + g) * BINS + b;
+      const r = guide[0][i], g = guide[1][i], b = guide[2][i];
+      bins[i] = (Math.min(LIGHT - 1, (r + 2 * g + b) / 4 * LIGHT | 0) * TINT + tint(r - g)) * TINT + tint(b - g);
       const kind = area[i] > .9 ? 0 : area[i] < .1 && beside[i] > .9 ? 1 : -1;
       if (kind < 0 || near[i] < .002 || near[i] > .998) continue;
       counts[kind][bins[i]]++;
@@ -181,10 +185,10 @@
     if (Math.min(known[0].length, known[1].length) < 150) return area;
     const [inArea, nextToIt] = counts.map((values, kind) => {
       let soft = values;
-      for (const step of [1, BINS, BINS * BINS]) {
+      for (const [step, length] of [[1, TINT], [TINT, TINT], [TINT * TINT, LIGHT]]) {
         soft = soft.map((value, i) => {
-          const place = Math.floor(i / step) % BINS;
-          return value / 2 + (place ? soft[i - step] : value) / 4 + (place < BINS - 1 ? soft[i + step] : value) / 4;
+          const place = Math.floor(i / step) % length;
+          return value / 2 + (place ? soft[i - step] : value) / 4 + (place < length - 1 ? soft[i + step] : value) / 4;
         });
       }
       return soft.map(value => value / known[kind].length + .0004);
@@ -192,7 +196,7 @@
     const evidence = inArea.map((value, bin) => Math.log(value / nextToIt[bin]));
     // Two garments in the same colours, like a uniform, cannot be told apart this way.
     const right = known.map((places, kind) => places.filter(bin => evidence[bin] > 0 === !kind).length / places.length);
-    const trust = strength * smooth(.6, .85, Math.min(...right));
+    const trust = strength * smooth(clear, clear + .25, Math.min(...right));
     const guess = blur(area.map((value, i) => {
       const doubt = 1 - smooth(.88, .98, Math.abs(2 * near[i] - 1)), colour = evidence[bins[i]] * trust;
       // Only what belongs to one of the two can join the area. A wall in the colour of a shirt is still a wall.
@@ -220,24 +224,22 @@
 
   // ---------------------------------------------------------------- the simulated cloth
 
-  /** Opens lungi-drapes.bin: six poses of the same cloth, with the light that reaches every point. */
+  /** Opens lungi-drapes.bin: the same cloth in several poses, with the sky and the suns that reach every point. */
   function readDrapes(buffer) {
     const headerLength = new DataView(buffer).getUint32(0, true);
     const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerLength)));
-    const {rows, columns, poses} = header;
-    const count = rows * columns;
+    const {rows, columns, poses, suns} = header, count = rows * columns;
+    const sunBytes = Math.ceil(suns.heights.length * suns.turns / 8);
     let offset = 4 + headerLength;
-    const positions = poses.map(() => {
-      const view = new Int16Array(buffer.slice(offset, offset + count * 6));
-      offset += count * 6;
+    const take = (Kind, length) => {
+      const bytes = length * Kind.BYTES_PER_ELEMENT, view = new Kind(buffer.slice(offset, offset + bytes));
+      offset += bytes;
       return view;
-    });
-    const light = poses.map(() => {
-      const view = new Int8Array(buffer, offset, count * 9);
-      offset += count * 9;
-      return view;
-    });
-    return {...header, positions, transfer: light};
+    };
+    const shapes = poses.map(() => ({
+      positions: take(Int16Array, count * 3), sky: take(Int8Array, count * 4), sun: take(Uint8Array, count * sunBytes),
+    }));
+    return {...header, sunBytes, shapes};
   }
 
   // ---------------------------------------------------------------- the person
@@ -336,7 +338,7 @@
 
   /** The body height that lies at a row of the photo. */
   function heightAt(body, y) {
-    let low = -.2, high = 1.5;
+    let low = -.35, high = 1.5;
     for (let i = 0; i < 18; i++) {
       const guess = (low + high) / 2;
       if (body.centre(guess).y > y) low = guess; else high = guess;
