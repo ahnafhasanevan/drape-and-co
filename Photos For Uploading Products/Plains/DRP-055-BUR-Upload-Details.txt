@@ -1,0 +1,62 @@
+DRAPE & CO.    /    DRP-055-BUR
+Sonali Ochre Plain Lungi
+
+These are suggested values for a demo product with AI-generated photos.
+Check the measurements, fabric, care, price and stock before selling real items.
+
+1   ADD PRODUCT
+    https://localhost/admin/catalog/product/add/
+
+Category       = Plains
+Name           = Sonali Ochre Plain Lungi
+Slug           = sonali-ochre-plain
+Description    = A warm ochre lungi with a simple tonal hem. The linen blend has a slightly uneven yarn that catches the light across the plain cloth.
+Fabric         = Linen blend
+Occasion       = Everyday
+Width (cm)     = 125
+Length (cm)    = 210
+Care           = Wash on a gentle cold cycle. Reshape while damp, line dry in shade and press on the reverse.
+Active         = Yes
+Position       = 55
+
+2   VARIANTS    /    Variant #1 on the same page
+
+SKU                   = DRP-055-BUR
+Label                 = Burnished ochre
+Swatch                = #A86C11
+Art key               = Leave blank
+Image                 = DRP-055-BUR-01-Product-Photo.jpg
+Try-on fabric swatch  = DRP-055-BUR-06-Try-On-Fabric.jpg
+Price (BDT)           = 1050.00
+On hand               = 14
+
+Save the product. The shop calculates reserved and available stock.
+
+3   GALLERY    /    Stock and pricing
+    https://localhost/admin/catalog/variant/?q=DRP-055-BUR
+
+Open DRP-055-BUR and add four Variant photos. Use the files in this folder.
+The product photo already appears first. File 06 is only for the try-on tool.
+
+Position  = 1
+Image     = DRP-055-BUR-02-Full-Cloth.jpg
+Label     = Full cloth
+Alt text  = Plain burnished ochre linen blend with a tonal hem laid out flat.
+
+Position  = 2
+Image     = DRP-055-BUR-03-Worn-View.jpg
+Label     = Worn view
+Alt text  = Sonali Ochre Plain Lungi wrapped at the waist and worn to the ankles.
+
+Position  = 3
+Image     = DRP-055-BUR-04-Weave-Close-Up.jpg
+Label     = Weave close-up
+Alt text  = Close view of fine slubs in the ochre linen blend.
+
+Position  = 4
+Image     = DRP-055-BUR-05-Draped-View.jpg
+Label     = Draped view
+Alt text  = Plain burnished ochre linen blend with a tonal hem draped over a wooden bench.
+
+Save the variant and check the five photos and the try-on preview at
+https://localhost/shop/sonali-ochre-plain/

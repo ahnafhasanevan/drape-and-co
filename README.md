@@ -90,6 +90,8 @@ Staff and superusers cannot shop with their admin accounts. Choose **View storef
 
 Use **Admin sign in** in the top right of the welcome page with a staff account. The [admin dashboard](https://localhost/admin/) links to product, stock, order, and storefront management. Use **Add product** to create a product and its first variant. Use **Stock and pricing** to edit a variant, including its on-hand quantity, price, photos, and try-on swatch. In **Products**, the archive and restore actions control whether shoppers can buy the item.
 
+For a practice upload, choose a design from [Photos For Uploading Products](Photos%20For%20Uploading%20Products/README.md). Each category includes five product photos, a try-on fabric swatch and a text guide with the admin fields.
+
 - **Inventory** shows on-hand, reserved, and available units for each segment. Each active variant counts once. Checked and striped products in Deep colours are reported there.
 - **Sales and finance** show daily, weekly, and monthly trends and period-to-date totals in BDT. Changing the sales source or chart interval refreshes the dashboard in place. Recorded sales use the Dhaka date of payment confirmation. The CSV contains the selected trend intervals. The report shows gross paid receipts without refunded orders, with merchandise and delivery broken out.
 - **Payment assurance** lists real records from this checkout, including the simulator and sandbox. The review queue includes orders and payment attempts flagged for review. The existing SSLCOMMERZ reconciliation action verifies sandbox attempts.

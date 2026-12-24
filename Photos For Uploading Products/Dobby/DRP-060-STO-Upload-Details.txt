@@ -1,0 +1,62 @@
+DRAPE & CO.    /    DRP-060-STO
+Kushtia Rain Dobby Lungi
+
+These are suggested values for a demo product with AI-generated photos.
+Check the measurements, fabric, care, price and stock before selling real items.
+
+1   ADD PRODUCT
+    https://localhost/admin/catalog/product/add/
+
+Category       = Dobby
+Name           = Kushtia Rain Dobby Lungi
+Slug           = kushtia-rain-dobby
+Description    = Tiny raised dashes run in staggered rows across storm blue cotton. From a distance the cloth reads as a solid blue, with the dobby texture coming into view up close.
+Fabric         = Cotton
+Occasion       = Everyday
+Width (cm)     = 125
+Length (cm)    = 210
+Care           = Wash with similar colours on a gentle cycle. Line dry in shade and press lightly on the reverse.
+Active         = Yes
+Position       = 60
+
+2   VARIANTS    /    Variant #1 on the same page
+
+SKU                   = DRP-060-STO
+Label                 = Storm blue
+Swatch                = #455673
+Art key               = Leave blank
+Image                 = DRP-060-STO-01-Product-Photo.jpg
+Try-on fabric swatch  = DRP-060-STO-06-Try-On-Fabric.jpg
+Price (BDT)           = 990.00
+On hand               = 22
+
+Save the product. The shop calculates reserved and available stock.
+
+3   GALLERY    /    Stock and pricing
+    https://localhost/admin/catalog/variant/?q=DRP-060-STO
+
+Open DRP-060-STO and add four Variant photos. Use the files in this folder.
+The product photo already appears first. File 06 is only for the try-on tool.
+
+Position  = 1
+Image     = DRP-060-STO-02-Full-Cloth.jpg
+Label     = Full cloth
+Alt text  = Storm blue dobby cotton with raised dashes laid out flat.
+
+Position  = 2
+Image     = DRP-060-STO-03-Worn-View.jpg
+Label     = Worn view
+Alt text  = Kushtia Rain Dobby Lungi wrapped at the waist and worn to the ankles.
+
+Position  = 3
+Image     = DRP-060-STO-04-Weave-Close-Up.jpg
+Label     = Weave close-up
+Alt text  = Close view of small raised blue dashes on the cotton ground.
+
+Position  = 4
+Image     = DRP-060-STO-05-Draped-View.jpg
+Label     = Draped view
+Alt text  = Storm blue dobby cotton with raised dashes draped over a wooden bench.
+
+Save the variant and check the five photos and the try-on preview at
+https://localhost/shop/kushtia-rain-dobby/

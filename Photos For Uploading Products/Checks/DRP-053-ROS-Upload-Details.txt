@@ -1,0 +1,62 @@
+DRAPE & CO.    /    DRP-053-ROS
+Padma Rose Check Lungi
+
+These are suggested values for a demo product with AI-generated photos.
+Check the measurements, fabric, care, price and stock before selling real items.
+
+1   ADD PRODUCT
+    https://localhost/admin/catalog/product/add/
+
+Category       = Checks
+Name           = Padma Rose Check Lungi
+Slug           = padma-rose-check
+Description    = Fine ivory lines cross a rosewood ground to form a windowpane check. A darker thread follows each line, giving the grid a soft edge when the cotton falls into folds.
+Fabric         = Cotton
+Occasion       = Everyday
+Width (cm)     = 125
+Length (cm)    = 210
+Care           = Wash separately in cool water with mild detergent. Dry in shade and press on the reverse.
+Active         = Yes
+Position       = 53
+
+2   VARIANTS    /    Variant #1 on the same page
+
+SKU                   = DRP-053-ROS
+Label                 = Rosewood
+Swatch                = #7C292C
+Art key               = Leave blank
+Image                 = DRP-053-ROS-01-Product-Photo.jpg
+Try-on fabric swatch  = DRP-053-ROS-06-Try-On-Fabric.jpg
+Price (BDT)           = 890.00
+On hand               = 18
+
+Save the product. The shop calculates reserved and available stock.
+
+3   GALLERY    /    Stock and pricing
+    https://localhost/admin/catalog/variant/?q=DRP-053-ROS
+
+Open DRP-053-ROS and add four Variant photos. Use the files in this folder.
+The product photo already appears first. File 06 is only for the try-on tool.
+
+Position  = 1
+Image     = DRP-053-ROS-02-Full-Cloth.jpg
+Label     = Full cloth
+Alt text  = Rosewood cotton with ivory windowpane checks laid out flat.
+
+Position  = 2
+Image     = DRP-053-ROS-03-Worn-View.jpg
+Label     = Worn view
+Alt text  = Padma Rose Check Lungi wrapped at the waist and worn to the ankles.
+
+Position  = 3
+Image     = DRP-053-ROS-04-Weave-Close-Up.jpg
+Label     = Weave close-up
+Alt text  = Close view of paired light and dark threads crossing on rosewood red cotton.
+
+Position  = 4
+Image     = DRP-053-ROS-05-Draped-View.jpg
+Label     = Draped view
+Alt text  = Rosewood cotton with ivory windowpane checks draped over a wooden bench.
+
+Save the variant and check the five photos and the try-on preview at
+https://localhost/shop/padma-rose-check/

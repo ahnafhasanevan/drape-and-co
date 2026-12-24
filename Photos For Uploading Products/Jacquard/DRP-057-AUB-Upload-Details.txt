@@ -1,0 +1,62 @@
+DRAPE & CO.    /    DRP-057-AUB
+Jamalpur Arch Jacquard Lungi
+
+These are suggested values for a demo product with AI-generated photos.
+Check the measurements, fabric, care, price and stock before selling real items.
+
+1   ADD PRODUCT
+    https://localhost/admin/catalog/product/add/
+
+Category       = Jacquard
+Name           = Jamalpur Arch Jacquard Lungi
+Slug           = jamalpur-arch-jacquard
+Description    = Rows of plum arches are woven into an aubergine ground. The raised outlines catch the light along the folds, giving this festive lungi a subtle two-tone finish.
+Fabric         = Cotton blend
+Occasion       = Festive
+Width (cm)     = 125
+Length (cm)    = 210
+Care           = Wash gently in cold water. Do not wring. Line dry in shade and press on low heat from the reverse.
+Active         = Yes
+Position       = 57
+
+2   VARIANTS    /    Variant #1 on the same page
+
+SKU                   = DRP-057-AUB
+Label                 = Aubergine
+Swatch                = #451C35
+Art key               = Leave blank
+Image                 = DRP-057-AUB-01-Product-Photo.jpg
+Try-on fabric swatch  = DRP-057-AUB-06-Try-On-Fabric.jpg
+Price (BDT)           = 1490.00
+On hand               = 9
+
+Save the product. The shop calculates reserved and available stock.
+
+3   GALLERY    /    Stock and pricing
+    https://localhost/admin/catalog/variant/?q=DRP-057-AUB
+
+Open DRP-057-AUB and add four Variant photos. Use the files in this folder.
+The product photo already appears first. File 06 is only for the try-on tool.
+
+Position  = 1
+Image     = DRP-057-AUB-02-Full-Cloth.jpg
+Label     = Full cloth
+Alt text  = Aubergine jacquard with interlocking plum arches laid out flat.
+
+Position  = 2
+Image     = DRP-057-AUB-03-Worn-View.jpg
+Label     = Worn view
+Alt text  = Jamalpur Arch Jacquard Lungi wrapped at the waist and worn to the ankles.
+
+Position  = 3
+Image     = DRP-057-AUB-04-Weave-Close-Up.jpg
+Label     = Weave close-up
+Alt text  = Close view of tonal plum threads tracing a woven arch.
+
+Position  = 4
+Image     = DRP-057-AUB-05-Draped-View.jpg
+Label     = Draped view
+Alt text  = Aubergine jacquard with interlocking plum arches draped over a wooden bench.
+
+Save the variant and check the five photos and the try-on preview at
+https://localhost/shop/jamalpur-arch-jacquard/

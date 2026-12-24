@@ -1,0 +1,62 @@
+DRAPE & CO.    /    DRP-058-DUS
+Bakultala Sprig Hand Printed Lungi
+
+These are suggested values for a demo product with AI-generated photos.
+Check the measurements, fabric, care, price and stock before selling real items.
+
+1   ADD PRODUCT
+    https://localhost/admin/catalog/product/add/
+
+Category       = Hand Printed
+Name           = Bakultala Sprig Hand Printed Lungi
+Slug           = bakultala-sprig-hand-print
+Description    = Dark green sprigs punctuate a soft sage ground. Each three-leaf print has a lightly textured edge, with plenty of plain cotton between the stems.
+Fabric         = Cotton
+Occasion       = Gifting
+Width (cm)     = 125
+Length (cm)    = 210
+Care           = Hand wash in cold water with mild detergent. Do not rub the print. Dry in shade and iron on the reverse.
+Active         = Yes
+Position       = 58
+
+2   VARIANTS    /    Variant #1 on the same page
+
+SKU                   = DRP-058-DUS
+Label                 = Dusty sage
+Swatch                = #95A287
+Art key               = Leave blank
+Image                 = DRP-058-DUS-01-Product-Photo.jpg
+Try-on fabric swatch  = DRP-058-DUS-06-Try-On-Fabric.jpg
+Price (BDT)           = 1150.00
+On hand               = 16
+
+Save the product. The shop calculates reserved and available stock.
+
+3   GALLERY    /    Stock and pricing
+    https://localhost/admin/catalog/variant/?q=DRP-058-DUS
+
+Open DRP-058-DUS and add four Variant photos. Use the files in this folder.
+The product photo already appears first. File 06 is only for the try-on tool.
+
+Position  = 1
+Image     = DRP-058-DUS-02-Full-Cloth.jpg
+Label     = Full cloth
+Alt text  = Dusty sage cotton with small dark green sprigs laid out flat.
+
+Position  = 2
+Image     = DRP-058-DUS-03-Worn-View.jpg
+Label     = Worn view
+Alt text  = Bakultala Sprig Hand Printed Lungi wrapped at the waist and worn to the ankles.
+
+Position  = 3
+Image     = DRP-058-DUS-04-Weave-Close-Up.jpg
+Label     = Weave close-up
+Alt text  = Close view of the speckled ink edge of a three-leaf print on sage cotton.
+
+Position  = 4
+Image     = DRP-058-DUS-05-Draped-View.jpg
+Label     = Draped view
+Alt text  = Dusty sage cotton with small dark green sprigs draped over a wooden bench.
+
+Save the variant and check the five photos and the try-on preview at
+https://localhost/shop/bakultala-sprig-hand-print/

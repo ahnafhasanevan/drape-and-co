@@ -1,0 +1,62 @@
+DRAPE & CO.    /    DRP-054-LAG
+Meghna Tide Stripe Lungi
+
+These are suggested values for a demo product with AI-generated photos.
+Check the measurements, fabric, care, price and stock before selling real items.
+
+1   ADD PRODUCT
+    https://localhost/admin/catalog/product/add/
+
+Category       = Stripes
+Name           = Meghna Tide Stripe Lungi
+Slug           = meghna-tide-stripe
+Description    = Pairs of pale pinstripes run from waist to hem on lagoon teal cotton. They sit close together at the tuck and spread out across the front as you walk.
+Fabric         = Cotton
+Occasion       = Everyday
+Width (cm)     = 125
+Length (cm)    = 210
+Care           = Machine wash cold with similar colours. Dry in shade and iron on medium heat.
+Active         = Yes
+Position       = 54
+
+2   VARIANTS    /    Variant #1 on the same page
+
+SKU                   = DRP-054-LAG
+Label                 = Lagoon teal
+Swatch                = #075D5E
+Art key               = Leave blank
+Image                 = DRP-054-LAG-01-Product-Photo.jpg
+Try-on fabric swatch  = DRP-054-LAG-06-Try-On-Fabric.jpg
+Price (BDT)           = 920.00
+On hand               = 20
+
+Save the product. The shop calculates reserved and available stock.
+
+3   GALLERY    /    Stock and pricing
+    https://localhost/admin/catalog/variant/?q=DRP-054-LAG
+
+Open DRP-054-LAG and add four Variant photos. Use the files in this folder.
+The product photo already appears first. File 06 is only for the try-on tool.
+
+Position  = 1
+Image     = DRP-054-LAG-02-Full-Cloth.jpg
+Label     = Full cloth
+Alt text  = Lagoon teal cotton with paired vertical pinstripes laid out flat.
+
+Position  = 2
+Image     = DRP-054-LAG-03-Worn-View.jpg
+Label     = Worn view
+Alt text  = Meghna Tide Stripe Lungi wrapped at the waist and worn to the ankles.
+
+Position  = 3
+Image     = DRP-054-LAG-04-Weave-Close-Up.jpg
+Label     = Weave close-up
+Alt text  = Close view of fine pale stripes woven into teal cotton.
+
+Position  = 4
+Image     = DRP-054-LAG-05-Draped-View.jpg
+Label     = Draped view
+Alt text  = Lagoon teal cotton with paired vertical pinstripes draped over a wooden bench.
+
+Save the variant and check the five photos and the try-on preview at
+https://localhost/shop/meghna-tide-stripe/

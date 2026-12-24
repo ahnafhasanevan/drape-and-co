@@ -1,0 +1,62 @@
+DRAPE & CO.    /    DRP-061-WAR
+Banshbon Ink Hand Painted Lungi
+
+These are suggested values for a demo product with AI-generated photos.
+Check the measurements, fabric, care, price and stock before selling real items.
+
+1   ADD PRODUCT
+    https://localhost/admin/catalog/product/add/
+
+Category       = Hand Painted
+Name           = Banshbon Ink Hand Painted Lungi
+Slug           = banshbon-ink-hand-painted
+Description    = Sweeping blue brushstrokes form bamboo leaves on warm ivory cotton. The tapered tips and open spaces between clusters give each fold a different arrangement of leaves.
+Fabric         = Cotton
+Occasion       = Festive
+Width (cm)     = 125
+Length (cm)    = 210
+Care           = Hand wash separately in cold water. Do not scrub the painted areas. Dry in shade and press gently on the reverse.
+Active         = Yes
+Position       = 61
+
+2   VARIANTS    /    Variant #1 on the same page
+
+SKU                   = DRP-061-WAR
+Label                 = Warm ivory
+Swatch                = #DDD2BF
+Art key               = Leave blank
+Image                 = DRP-061-WAR-01-Product-Photo.jpg
+Try-on fabric swatch  = DRP-061-WAR-06-Try-On-Fabric.jpg
+Price (BDT)           = 1550.00
+On hand               = 8
+
+Save the product. The shop calculates reserved and available stock.
+
+3   GALLERY    /    Stock and pricing
+    https://localhost/admin/catalog/variant/?q=DRP-061-WAR
+
+Open DRP-061-WAR and add four Variant photos. Use the files in this folder.
+The product photo already appears first. File 06 is only for the try-on tool.
+
+Position  = 1
+Image     = DRP-061-WAR-02-Full-Cloth.jpg
+Label     = Full cloth
+Alt text  = Warm ivory cotton with blue bamboo leaves laid out flat.
+
+Position  = 2
+Image     = DRP-061-WAR-03-Worn-View.jpg
+Label     = Worn view
+Alt text  = Banshbon Ink Hand Painted Lungi wrapped at the waist and worn to the ankles.
+
+Position  = 3
+Image     = DRP-061-WAR-04-Weave-Close-Up.jpg
+Label     = Weave close-up
+Alt text  = Close view of tapered blue brushstrokes and the weave of the ivory cotton.
+
+Position  = 4
+Image     = DRP-061-WAR-05-Draped-View.jpg
+Label     = Draped view
+Alt text  = Warm ivory cotton with blue bamboo leaves draped over a wooden bench.
+
+Save the variant and check the five photos and the try-on preview at
+https://localhost/shop/banshbon-ink-hand-painted/

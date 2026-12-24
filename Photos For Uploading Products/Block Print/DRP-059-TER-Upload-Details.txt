@@ -1,0 +1,62 @@
+DRAPE & CO.    /    DRP-059-TER
+Pabna Sun Block Print Lungi
+
+These are suggested values for a demo product with AI-generated photos.
+Check the measurements, fabric, care, price and stock before selling real items.
+
+1   ADD PRODUCT
+    https://localhost/admin/catalog/product/add/
+
+Category       = Block Print
+Name           = Pabna Sun Block Print Lungi
+Slug           = pabna-sun-block-print
+Description    = Small ivory suns repeat in offset rows across terracotta cotton. Each sun has a solid centre and short rays with the slight variations of a block print.
+Fabric         = Cotton
+Occasion       = Gifting
+Width (cm)     = 125
+Length (cm)    = 210
+Care           = Wash separately in cold water. Avoid bleach and long soaking. Line dry in shade and iron on the reverse.
+Active         = Yes
+Position       = 59
+
+2   VARIANTS    /    Variant #1 on the same page
+
+SKU                   = DRP-059-TER
+Label                 = Terracotta
+Swatch                = #9D3320
+Art key               = Leave blank
+Image                 = DRP-059-TER-01-Product-Photo.jpg
+Try-on fabric swatch  = DRP-059-TER-06-Try-On-Fabric.jpg
+Price (BDT)           = 1190.00
+On hand               = 15
+
+Save the product. The shop calculates reserved and available stock.
+
+3   GALLERY    /    Stock and pricing
+    https://localhost/admin/catalog/variant/?q=DRP-059-TER
+
+Open DRP-059-TER and add four Variant photos. Use the files in this folder.
+The product photo already appears first. File 06 is only for the try-on tool.
+
+Position  = 1
+Image     = DRP-059-TER-02-Full-Cloth.jpg
+Label     = Full cloth
+Alt text  = Terracotta cotton with ivory sunbursts laid out flat.
+
+Position  = 2
+Image     = DRP-059-TER-03-Worn-View.jpg
+Label     = Worn view
+Alt text  = Pabna Sun Block Print Lungi wrapped at the waist and worn to the ankles.
+
+Position  = 3
+Image     = DRP-059-TER-04-Weave-Close-Up.jpg
+Label     = Weave close-up
+Alt text  = Close view of the grain of an ivory sun print on terracotta cotton.
+
+Position  = 4
+Image     = DRP-059-TER-05-Draped-View.jpg
+Label     = Draped view
+Alt text  = Terracotta cotton with ivory sunbursts draped over a wooden bench.
+
+Save the variant and check the five photos and the try-on preview at
+https://localhost/shop/pabna-sun-block-print/
