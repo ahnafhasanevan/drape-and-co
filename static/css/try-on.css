@@ -30,15 +30,11 @@
   align-items: start;
   gap: .45rem;
   padding: .7rem;
-  border: 1px solid var(--line);
   border-radius: 5px;
-  cursor: pointer;
 }
-.try-on-mode-options label:has(:checked) { border-color: var(--indigo); background: #eaf0e8; }
 .try-on-mode-options input { margin: .23rem 0 0; }
 .try-on-mode-options small { display: block; margin-top: .15rem; color: var(--muted); font: inherit; font-weight: 400; }
 .try-on-input { position: relative; }
-.try-on-input label { cursor: pointer; }
 .try-on-input p, .try-on-fit p { max-width: 42ch; margin-top: .55rem; font-size: .92rem; }
 .try-on-colours select:not([hidden]) { display: block; max-width: 18rem; margin-top: .4rem; }
 .try-on-colours strong { margin-left: .4rem; color: var(--ink); }
@@ -47,10 +43,7 @@
 #try-on-photo { width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; }
 #try-on-photo:focus-visible + label { outline: 3px solid #007681; outline-offset: 4px; }
 .try-on-fit-actions:not([hidden]), .try-on-output:not([hidden]) { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
-.try-on-fit-actions [aria-pressed="true"] { background: var(--indigo); color: var(--paper); }
 .try-on-controls button:disabled { opacity: .55; cursor: default; }
-.try-on-output .quiet-link { border: 0; padding: 0 .35rem; background: transparent; }
-.try-on-output .quiet-link:hover { color: var(--accent); }
 .try-on-status { font-size: .92rem; }
 .try-on-status:empty { display: none; }
 .try-on-status[data-error] { color: var(--error); }

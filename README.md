@@ -105,7 +105,7 @@ The **Sales** source uses reproducible fictional history and opens by default wh
 Choose **৳750**, **Cotton**, and **Everyday**. Each result shows the matching variant and explains its eligibility. The initial Indigo Check Lungi has a ৳750 indigo variant and a ৳820 moss variant. Only the indigo variant fits this budget. Rankings run locally.
 
 1. Choose **Try on** under a Finder match, or **Try it on with your photo** on any product page.
-2. Choose a JPG, PNG, or WebP photo of yourself standing, with your waist and legs in view. Near and far photos both work, from the front, the side, or the back. **Automatic fit** places the lungi without any help. Your hands may rest anywhere and stay in front of the cloth. Keep bags away from your legs, because the lungi may cover them. **Manual fit** starts from the same place and lets you drag the waist and hem guides or move them with the arrow keys.
+2. Click **Try on me** and choose a JPG, PNG, or WebP photo of yourself standing, with your waist and legs in view. Near and far photos both work, from the front, the side, or the back. **Automatic fit** places the lungi without any help. Your hands may rest anywhere and stay in front of the cloth. Keep bags away from your legs, because the lungi may cover them. **Manual fit** starts from the same place and lets you drag the waist and hem guides or move them with the arrow keys.
 3. Compare the original photo and preview, switch the preview colour if the product has multiple variants, or download the picture as a PNG. If a photo cannot be used, the page says what to change.
 
 The folder [Photos for Testing Automatic Fit](Photos%20for%20Testing%20Automatic%20Fit) holds 13 photos to try, with the expected results.

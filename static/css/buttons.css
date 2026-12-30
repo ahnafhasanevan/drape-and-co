@@ -1,0 +1,127 @@
+/* Every button is a solid key: lit from above, standing on a darker edge, with a shadow on the page.
+   It rises under the pointer and sinks when pressed. A kind of button only sets its own colours:
+   --key-face, --key-hover, --key-label, --key-edge, --key-rim and --key-depth.
+   #container is Django's own admin. Its styles name ids too, so the id stands twice to win. */
+
+.button, .btn, .variant, .gallery-arrow, .campaign-controls button, .arrival-scenes button, .header-search button,
+.try-on-mode-options label, .order-menu-trigger, .order-menu-steps button,
+#container#container :is(input[type="submit"], input[type="button"], .actions button, .submit-row a, .object-tools a) {
+  --key-face: #143c36;
+  --key-hover: #1d5148;
+  --key-label: #fffdf8;
+  --key-edge: #061d19;
+  --key-rim: #0e2c27;
+  --key-shine: #ffffff4d;
+  --key-shade: #00000021;
+  --key-depth: 3px;
+  border: 1px solid var(--key-rim);
+  background: linear-gradient(#ffffff2b, #ffffff0a 48%, var(--key-shade)) var(--key-face);
+  color: var(--key-label);
+  box-shadow: inset 0 1px 0 var(--key-shine), 0 var(--key-depth) 0 var(--key-edge), 0 calc(var(--key-depth) + 3px) 7px #0e2c2745;
+  cursor: pointer;
+  user-select: none;
+  isolation: isolate;
+}
+.button, .btn, .variant, .campaign-controls button, .arrival-scenes button, .try-on-mode-options label, .order-menu-trigger,
+.order-menu-steps button { position: relative; }
+
+/* Pale keys */
+.button.secondary, .btn.secondary, .button.light, .variant, .arrival-scenes button, .try-on-mode-options label {
+  --key-face: #fbf7ee;
+  --key-hover: #fffefa;
+  --key-label: #143c36;
+  --key-edge: #b7bdae;
+  --key-rim: #c3c8ba;
+  --key-shine: #fff;
+  --key-shade: #7a68401f;
+}
+.button.light { --key-face: #fdf6e6; --key-edge: #c8b083; --key-rim: #e3d3b1; }
+.order-menu-steps button { --key-face: var(--selected-bg); --key-hover: var(--selected-bg); --key-label: var(--body-fg); --key-edge: #2f7a68; --key-rim: #2f7a68; --key-shine: #ffffff40; --key-shade: #0000000d; --key-depth: 2px; }
+.dashboard-hero-secondary { --key-face: #1f4f47; --key-hover: #2a6258; --key-rim: #4c786f; }
+
+/* Keys that need more or less weight */
+.pay-button { --key-depth: 5px; }
+.header-search button, .campaign-controls button, .variant, .arrival-scenes button, .order-menu-trigger, #container#container :is(.actions button, .object-tools a) { --key-depth: 2px; }
+.campaign-controls button { --key-face: #1f4f47; --key-hover: #2a6258; --key-rim: #6d9189; }
+.header-search button { inset: 5px 5px 8px auto; width: 40px; border-radius: 4px; }
+.settlement-danger, #container#container .submit-row .deletelink { --key-face: #9c3526; --key-hover: #b03e2d; --key-edge: #52170e; --key-rim: #74241a; }
+#container#container .submit-row .closelink { --key-face: #66716a; --key-hover: #748078; --key-edge: #363e39; --key-rim: #4c5650; }
+
+/* Pointer over the key: it comes up towards the light. */
+@media (hover: hover) {
+  .button:hover, .btn:hover, .variant:hover, .gallery-arrow:hover, .campaign-controls button:hover, .arrival-scenes button:hover, .header-search button:hover,
+  .try-on-mode-options label:hover, .order-menu-trigger:hover, .order-menu-steps button:hover,
+  #container#container :is(input[type="submit"], input[type="button"], .actions button, .submit-row a, .object-tools a):hover {
+    background-color: var(--key-hover);
+    color: var(--key-label);
+    box-shadow: inset 0 1px 0 var(--key-shine), 0 calc(var(--key-depth) + 1px) 0 var(--key-edge), 0 calc(var(--key-depth) + 8px) 15px #0e2c2752;
+    translate: 0 -1px;
+  }
+}
+
+/* Chosen keys stay down. */
+.variant.selected, .arrival-scenes button[aria-current], .try-on-mode-options label:has(:checked), .button[aria-pressed="true"], .order-menu.is-open .order-menu-trigger {
+  background-image: linear-gradient(#0000001f, #00000008 40%, #ffffff14);
+  box-shadow: inset 0 2px 4px #0e2c2752, 0 1px 0 var(--key-edge);
+  translate: 0 1px;
+}
+.variant.selected, .arrival-scenes button[aria-current], .try-on-mode-options label:has(:checked) { --key-face: #dfe9dd; --key-hover: #dfe9dd; --key-rim: #143c36; }
+.button[aria-pressed="true"] { --key-face: #143c36; --key-hover: #1d5148; --key-label: #fffdf8; --key-rim: #0e2c27; }
+
+/* Pressed: the key goes down onto its edge. */
+.button:active, .btn:active, .variant:active, .gallery-arrow:active, .campaign-controls button:active, .arrival-scenes button:active, .header-search button:active,
+.try-on-mode-options label:active, .order-menu-trigger:active, .order-menu-steps button:active,
+#container#container :is(input[type="submit"], input[type="button"], .actions button, .submit-row a, .object-tools a):active {
+  background-image: linear-gradient(#00000029, #0000000d 45%, #ffffff12);
+  box-shadow: inset 0 2px 5px #0000004d, 0 0 0 var(--key-edge), 0 1px 2px #0e2c2740;
+  translate: 0 var(--key-depth);
+  transition-duration: 50ms;
+}
+/* A form field has no room for the catch area below, so it sinks in place and never slips away from the pointer. */
+#container#container :is(input[type="submit"], input[type="button"]):active { translate: none; }
+
+/* The key moves but the area that catches the pointer stays, or a click on the rim would miss. */
+.button::after, .btn::after, .variant::after, .gallery-arrow::after, .campaign-controls button::after, .arrival-scenes button::after, .header-search button::after,
+.try-on-mode-options label::after, .order-menu-trigger::before, .order-menu-steps button::after { content: ""; position: absolute; z-index: -1; inset: -6px 0; }
+
+.button:disabled, .btn:disabled, #container#container input:disabled, .order-menu-steps button:disabled {
+  box-shadow: 0 1px 0 var(--key-edge);
+  translate: none;
+}
+
+/* Switches and drag points */
+.dashboard-chart-toggle { box-shadow: inset 0 1px 3px #17261f2e; }
+.dashboard-chart-toggle button[aria-pressed="true"] { background: linear-gradient(#fff, #f8f3e7); box-shadow: 0 1px 0 #b7bdae, 0 2px 5px #17261f33; }
+.dashboard-chart-toggle button:active { box-shadow: inset 0 1px 3px #17261f52; }
+.autoplay-switch::before { box-shadow: inset 0 1px 3px #0006, 0 1px 0 #fff; }
+.try-on-guides button:hover::after { scale: 1.15; }
+.try-on-guides button:active::after { scale: .92; }
+
+/* Browse… buttons of file fields */
+::file-selector-button { padding: .4rem .8rem; border: 1px solid #c3c8ba; border-radius: 4px; background: linear-gradient(#fff, #f1ebdd); color: #143c36; box-shadow: 0 2px 0 #b7bdae; font: inherit; font-weight: 600; cursor: pointer; }
+::file-selector-button:active { background: #e9e3d4; box-shadow: inset 0 1px 3px #0e2c2752; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .button, .btn, .variant, .gallery-arrow, .campaign-controls button, .arrival-scenes button, .header-search button,
+  .try-on-mode-options label, .order-menu-trigger, .order-menu-steps button,
+  #container#container :is(input[type="submit"], input[type="button"], .actions button, .submit-row a, .object-tools a) {
+    transition: translate .2s cubic-bezier(.3, 1.5, .5, 1), box-shadow .2s ease-out, background-color .2s ease-out;
+  }
+  .try-on-guides button::after { transition: scale .15s ease-out; }
+  /* A glint runs once over dark keys. */
+  @media (hover: hover) {
+    .button:not(.secondary, .light, :active, :disabled, [aria-pressed="true"]) {
+      background-image: linear-gradient(110deg, #fff0 42%, #ffffff33 50%, #fff0 58%), linear-gradient(#ffffff2b, #ffffff0a 48%, #00000021);
+      background-size: 260% 100%, auto;
+      background-position: 120% 0, 0 0;
+    }
+    .button:not(.secondary, .light, :active, :disabled, [aria-pressed="true"]):hover {
+      background-position: -20% 0, 0 0;
+      transition: translate .2s cubic-bezier(.3, 1.5, .5, 1), box-shadow .2s ease-out, background-color .2s ease-out, background-position .65s ease-out;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button, .btn, .variant, .gallery-arrow, .campaign-controls button, .arrival-scenes button, .header-search button, .try-on-mode-options label,
+  .order-menu-trigger, .order-menu-steps button, #container#container :is(input, button, a) { translate: none !important; }
+}
