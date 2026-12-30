@@ -144,6 +144,7 @@ class CatalogTests(TestCase):
         response = self.client.get(reverse("catalog:detail", args=["indigo-check"]), {"sku": "DRP-001-MOS"})
         self.assertContains(response, 'href="#try-on"')
         self.assertContains(response, 'id="try-on"')
+        self.assertContains(response, 'data-try-on-photo-label>Try on me</label>')
         self.assertContains(response, 'value="automatic" data-try-on-mode checked')
         self.assertContains(response, 'value="manual" data-try-on-mode')
         self.assertContains(response, 'data-pose-worker="/static/js/try-on-pose-worker.js"')

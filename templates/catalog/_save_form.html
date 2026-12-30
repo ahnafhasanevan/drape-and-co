@@ -3,7 +3,7 @@
   <input type="hidden" name="action" value="{% if saved %}remove{% else %}save{% endif %}">
   {% if source %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
   {% if variant %}<input type="hidden" name="sku" value="{{ variant.sku }}">{% endif %}
-  <button class="{% if source == 'saved' %}remove-saved{% else %}button secondary{% endif %}" type="submit" {% if source == 'saved' %}aria-label="Remove {{ product.name }} from saved items"{% endif %}>
+  <button class="button secondary" type="submit" {% if source == 'saved' %}aria-label="Remove {{ product.name }} from saved items"{% endif %}>
     {% if saved %}Remove from saved{% else %}Save for later{% endif %}
   </button>
 </form>

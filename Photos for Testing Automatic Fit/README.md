@@ -5,7 +5,7 @@
 ## How to test
 
 1. Start the shop and open the product **Indigo Check**: <https://localhost/shop/indigo-check/>
-2. Go to **Try it on** and choose a photo from this folder.
+2. Go to **Try it on**, click **Try on me** and choose a photo from this folder.
 3. Compare the picture with the file of the same name in [Results](Results). The results were made with this product, without moving anything by hand.
 
 These photos were chosen because they work well. They show what the Automatic fit can do, not how often it succeeds. [training/README.md](../training/README.md) has those numbers and the known limits. Zoomed in far, a few pixels of the old clothes can still be found, for example beside the hand in photo 01.

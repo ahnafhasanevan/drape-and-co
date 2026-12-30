@@ -276,7 +276,7 @@
     get("reference").hidden = visible;
     get("image").hidden = !visible;
     get("output").hidden = !visible;
-    get("photo-label").textContent = visible ? "Choose another photo" : "Choose a photo";
+    get("photo-label").textContent = visible ? "Choose another photo" : "Try on me";
   }
 
   async function loadFabric() {
